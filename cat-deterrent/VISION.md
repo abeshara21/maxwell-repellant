@@ -6,6 +6,9 @@ Detect cats with the Pi camera, print image location, and auto-record short clip
 
 Clawing vs normal is **not** classified yet — generic cat detection now, then label clips offline for a future fine-tuned model.
 
+`cat_watch.py` uses the **camera only** — it does **not** need I2C or ServoKit.  
+This error appears when running **`manual_control.py`** (or servo tests) before I2C is enabled.
+
 ## Pi setup
 
 ```bash

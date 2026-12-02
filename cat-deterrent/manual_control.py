@@ -8,6 +8,7 @@ import logging
 import os
 import signal
 import sys
+import time
 from collections.abc import Callable
 from contextlib import contextmanager
 
@@ -23,6 +24,9 @@ Cat deterrent — manual control (Phase 1)
   Quit:      Q or Ctrl+C
 
   Commands (any mode): status | center | help
+
+  Line mode (--line): type left | right | up | down, or use arrow keys then Enter.
+  Live keys (default on Pi SSH): arrows/WASD work without Enter (no --line).
 """
 
 
@@ -64,6 +68,28 @@ def _read_key_nonblocking() -> str | None:
     return None
 
 
+_ARROW_ESCAPES: dict[str, str] = {
+    "\x1b[A": "up",
+    "\x1b[B": "down",
+    "\x1b[C": "right",
+    "\x1b[D": "left",
+    "\x1bOA": "up",
+    "\x1bOB": "down",
+    "\x1bOC": "right",
+    "\x1bOD": "left",
+}
+
+
+def _normalize_line_token(token: str) -> str:
+    """Map arrow escape sequences and strip cooked-mode input."""
+    s = token.strip()
+    if s in _ARROW_ESCAPES:
+        return _ARROW_ESCAPES[s]
+    if s.startswith("\x1b") and len(s) == 3 and s[1] == "[" and s[2] in "ABCD":
+        return _ARROW_ESCAPES.get(s, s)
+    return s
+
+
 class ManualControlSession:
     """Coordinates servos and pump with safe shutdown."""
 
@@ -92,7 +118,7 @@ class ManualControlSession:
 
     def handle_token(self, token: str) -> bool:
         """Return False to exit the session."""
-        key = token.strip().lower()
+        key = _normalize_line_token(token).lower()
         if key in ("q", "quit", "exit"):
             return False
         if key in ("h", "help", "?"):
@@ -180,6 +206,7 @@ class ManualControlSession:
             while self._running:
                 key = _read_key_nonblocking()
                 if key is None:
+                    time.sleep(0.02)
                     continue
                 if not self.handle_raw_key(key):
                     break
@@ -231,7 +258,16 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(signal, "SIGTERM"):
         signal.signal(signal.SIGTERM, on_signal)
 
-    use_line = args.line or sys.platform == "win32"
+    if args.line:
+        use_line = True
+    elif sys.platform == "win32":
+        use_line = True
+    else:
+        use_line = not sys.stdin.isatty()
+
+    if not use_line:
+        print("Live keyboard mode (arrows/WASD). Use --line for typed commands.")
+
     run: Callable[[], None] = session.run_line_input if use_line else session.run_keyboard
 
     try:

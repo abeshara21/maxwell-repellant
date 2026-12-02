@@ -15,6 +15,7 @@ from .config import (
     TILT_MIN,
     TILT_STEP,
 )
+from .i2c_check import assert_i2c_ready
 from .platform import should_use_mock
 
 if TYPE_CHECKING:
@@ -42,9 +43,16 @@ class ServoController:
             self._sync_hardware()
             return
 
-        from adafruit_servokit import ServoKit
+        assert_i2c_ready()
+        try:
+            from adafruit_servokit import ServoKit
 
-        self._kit = ServoKit(channels=16)
+            self._kit = ServoKit(channels=16)
+        except ValueError as exc:
+            raise RuntimeError(
+                "ServoKit could not open I2C (GPIO2/GPIO3). "
+                "Enable I2C and reboot, then run: python tools/check_i2c.py"
+            ) from exc
         self._sync_hardware()
 
     @property
