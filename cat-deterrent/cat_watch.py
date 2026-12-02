@@ -127,6 +127,13 @@ def main(argv: list[str] | None = None) -> int:
     platform = get_platform()
     if platform.on_raspberry_pi:
         print(f"Board: {platform.board_model}  profile={platform.profile.value}")
+        import os
+
+        if os.environ.get("CAT_DETERRENT_SWAP_RB", "auto") == "auto":
+            print(
+                "Colors off? Try: export CAT_DETERRENT_SWAP_RB=1 "
+                "(or =0). Compare with: rpicam-hello --timeout 5000"
+            )
 
     store = RollingClipStore(args.data_dir, args.max_bytes)
     camera = CameraStream(

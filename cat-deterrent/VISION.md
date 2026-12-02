@@ -32,10 +32,23 @@ pip install -r requirements.txt
 python -c "from picamera2 import Picamera2; print('picamera2 ok')"
 ```
 
-Test the sensor before `cat_watch`:
+Test the sensor before `cat_watch` (**Bookworm/Trixie:** `rpicam-hello`, not `libcamera-hello`):
 
 ```bash
-libcamera-hello --timeout 2000
+rpicam-hello --timeout 5000
+```
+
+### Blue / wrong colors in `--preview-web`
+
+OpenCV expects **BGR**. On some Pi + picamera2 builds, an extra `RGB→BGR` swap makes people look **blue** while `rpicam-hello` looks fine.
+
+After `git pull`, default is **no auto swap**. If still wrong:
+
+```bash
+export CAT_DETERRENT_SWAP_RB=1   # force RGB→BGR
+python cat_watch.py --preview-web
+# or try:
+export CAT_DETERRENT_SWAP_RB=0
 ```
 
 First `cat_watch` run downloads **YOLOX** into `data/models/` (~34 MB), or run `python tools/download_models.py`.

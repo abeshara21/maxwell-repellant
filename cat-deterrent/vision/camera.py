@@ -16,6 +16,18 @@ from vision.config import CAMERA_FPS, CAMERA_HEIGHT, CAMERA_WIDTH
 logger = logging.getLogger(__name__)
 
 
+def _picam_frame_to_bgr(frame: np.ndarray) -> np.ndarray:
+    """Map picamera2 main stream to OpenCV BGR (device-dependent channel order)."""
+    mode = os.environ.get("CAT_DETERRENT_SWAP_RB", "auto").strip().lower()
+    if mode in ("0", "false", "no"):
+        return frame
+    if mode in ("1", "true", "yes"):
+        return cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
+    # auto: Bookworm + IMX219 often matches OpenCV if we do not swap; enable swap
+    # only when preview looks red/blue (export CAT_DETERRENT_SWAP_RB=1).
+    return frame
+
+
 class CameraStream:
     """BGR frame source for cat watch."""
 
@@ -35,7 +47,7 @@ class CameraStream:
         self._backend: str = "none"
         self._picam: Any = None
         self._cap: Any = None
-        self._picam_pixel_format = "BGR888"
+        self._picam_pixel_format = "RGB888"
         self._open()
 
     def _open(self) -> None:
@@ -54,30 +66,33 @@ class CameraStream:
                 from picamera2 import Picamera2
 
                 self._picam = Picamera2()
-                # BGR888 matches OpenCV; avoids blue-tint from wrong RGB/BGR handling.
-                pix_fmt = os.environ.get("CAT_DETERRENT_PIX_FMT", "BGR888").upper()
+                pix_fmt = os.environ.get("CAT_DETERRENT_PIX_FMT", "RGB888").upper()
                 try:
                     config = self._picam.create_video_configuration(
                         main={"size": (self.width, self.height), "format": pix_fmt},
-                        controls={"FrameRate": self.fps},
+                        controls={
+                            "FrameRate": self.fps,
+                            "AwbEnable": True,
+                        },
                     )
                     self._picam.configure(config)
                 except Exception:
+                    pix_fmt = "RGB888"
                     config = self._picam.create_video_configuration(
-                        main={"size": (self.width, self.height), "format": "RGB888"},
-                        controls={"FrameRate": self.fps},
+                        main={"size": (self.width, self.height), "format": pix_fmt},
+                        controls={"FrameRate": self.fps, "AwbEnable": True},
                     )
                     self._picam.configure(config)
-                    pix_fmt = "RGB888"
                 self._picam.start()
                 self._backend = "picamera2"
                 self._picam_pixel_format = pix_fmt
                 logger.info(
-                    "CameraStream picamera2 %sx%s@%sfps format=%s",
+                    "CameraStream picamera2 %sx%s@%sfps format=%s swap_rb=%s",
                     self.width,
                     self.height,
                     self.fps,
                     pix_fmt,
+                    os.environ.get("CAT_DETERRENT_SWAP_RB", "auto"),
                 )
                 return
             except Exception as exc:
@@ -101,10 +116,8 @@ class CameraStream:
     def read(self) -> tuple[bool, np.ndarray]:
         if self._backend == "picamera2":
             assert self._picam is not None
-            frame = self._picam.capture_array()
-            if getattr(self, "_picam_pixel_format", "BGR888") == "RGB888":
-                frame = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
-            return True, frame
+            frame = self._picam.capture_array("main")
+            return True, _picam_frame_to_bgr(frame)
 
         if self._backend in ("opencv", "file"):
             assert self._cap is not None
