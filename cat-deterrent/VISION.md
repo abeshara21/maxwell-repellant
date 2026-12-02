@@ -94,7 +94,8 @@ python cat_watch.py
 |--------|---------|
 | `--detector opencv` | Force MobileNet (no PyTorch) |
 | `--detector yolo` | Force Ultralytics (must be installed) |
-| `--preview` | Show live boxes (needs display) |
+| `--preview-web` | **Recommended on Pi:** browser live view at `http://<pi-ip>:8765/` |
+| `--preview` | Desktop OpenCV window only if `pip install opencv-python` (not headless) |
 | `--no-record` | Detection only, no files |
 | `--data-dir PATH` | Clip folder (default `data/clips`) |
 | `--max-bytes N` | Rolling cap in bytes |

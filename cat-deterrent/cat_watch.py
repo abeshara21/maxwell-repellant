@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 from hardware.platform import get_platform
 from vision.camera import CameraStream
@@ -27,6 +28,7 @@ from vision.config import (
     YOLO_MODEL_NAME,
 )
 from vision.detector import CatDetector
+from vision.preview_web import PreviewWebServer
 from vision.storage import RollingClipStore
 from vision.types import Detection, pick_best_cat
 
@@ -34,6 +36,28 @@ from vision.types import Detection, pick_best_cat
 def _configure_logging(verbose: bool) -> None:
     level = logging.DEBUG if verbose else logging.INFO
     logging.basicConfig(level=level, format="%(levelname)s %(name)s: %(message)s")
+
+
+def _annotate_frame(
+    frame,
+    detections: list[Detection],
+    *,
+    recording: bool,
+) -> np.ndarray:
+    vis = frame.copy()
+    _draw_overlay(vis, detections)
+    if recording:
+        cv2.circle(vis, (24, 24), 10, (0, 0, 255), -1)
+    return vis
+
+
+def _opencv_gui_available() -> bool:
+    try:
+        cv2.namedWindow("__cat_watch_test", cv2.WINDOW_AUTOSIZE)
+        cv2.destroyWindow("__cat_watch_test")
+        return True
+    except cv2.error:
+        return False
 
 
 def _draw_overlay(frame, detections: list[Detection]) -> None:
@@ -82,7 +106,15 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--preview",
         action="store_true",
-        help="Show OpenCV window (needs display or X forwarding)",
+        help="OpenCV window (needs opencv-python with GUI, not headless)",
+    )
+    parser.add_argument(
+        "--preview-web",
+        nargs="?",
+        const=8765,
+        type=int,
+        metavar="PORT",
+        help="Live view in browser at http://<pi-ip>:PORT/ (default 8765)",
     )
     parser.add_argument("-v", "--verbose", action="store_true")
     return parser.parse_args(argv)
@@ -138,6 +170,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     print("Ctrl+C to stop.")
 
+    use_gui = args.preview
+    if use_gui and not _opencv_gui_available():
+        print(
+            "OpenCV GUI unavailable (opencv-python-headless). "
+            "Use --preview-web instead, or: pip install opencv-python"
+        )
+        use_gui = False
+
+    web_preview: PreviewWebServer | None = None
+    if args.preview_web is not None:
+        port = args.preview_web if args.preview_web > 0 else 8765
+        web_preview = PreviewWebServer(port=port)
+        web_preview.start()
+        print(f"Browser preview: http://<pi-ip>:{port}/")
+
     try:
         while running:
             ok, frame = camera.read()
@@ -161,22 +208,31 @@ def main(argv: list[str] | None = None) -> int:
             cat_present = len(last_detections) > 0
             recorder.on_frame(frame, last_detections, cat_present)
 
-            if args.preview:
-                vis = frame.copy()
-                _draw_overlay(vis, last_detections)
-                if recorder.is_recording:
-                    cv2.circle(vis, (24, 24), 10, (0, 0, 255), -1)
-                cv2.imshow("cat_watch", vis)
-                if cv2.waitKey(1) & 0xFF == ord("q"):
-                    running = False
+            if use_gui or web_preview is not None:
+                vis = _annotate_frame(
+                    frame, last_detections, recording=recorder.is_recording
+                )
+                if web_preview is not None:
+                    ok_jpg, buf = cv2.imencode(".jpg", vis, [cv2.IMWRITE_JPEG_QUALITY, 80])
+                    if ok_jpg:
+                        web_preview.publish_jpeg(buf.tobytes())
+                if use_gui:
+                    cv2.imshow("cat_watch", vis)
+                    if cv2.waitKey(1) & 0xFF == ord("q"):
+                        running = False
 
             frame_index += 1
             time.sleep(max(0.0, 1.0 / args.fps - 0.001))
     finally:
         recorder.flush()
         camera.close()
-        if args.preview:
-            cv2.destroyAllWindows()
+        if web_preview is not None:
+            web_preview.stop()
+        if use_gui:
+            try:
+                cv2.destroyAllWindows()
+            except cv2.error:
+                pass
         print(f"storage: {store.total_bytes() / (1024**2):.1f} MiB used")
 
     return 0
