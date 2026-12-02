@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,7 @@ class CameraStream:
         self._backend: str = "none"
         self._picam: Any = None
         self._cap: Any = None
+        self._picam_pixel_format = "BGR888"
         self._open()
 
     def _open(self) -> None:
@@ -52,14 +54,31 @@ class CameraStream:
                 from picamera2 import Picamera2
 
                 self._picam = Picamera2()
-                config = self._picam.create_video_configuration(
-                    main={"size": (self.width, self.height), "format": "RGB888"},
-                    controls={"FrameRate": self.fps},
-                )
-                self._picam.configure(config)
+                # BGR888 matches OpenCV; avoids blue-tint from wrong RGB/BGR handling.
+                pix_fmt = os.environ.get("CAT_DETERRENT_PIX_FMT", "BGR888").upper()
+                try:
+                    config = self._picam.create_video_configuration(
+                        main={"size": (self.width, self.height), "format": pix_fmt},
+                        controls={"FrameRate": self.fps},
+                    )
+                    self._picam.configure(config)
+                except Exception:
+                    config = self._picam.create_video_configuration(
+                        main={"size": (self.width, self.height), "format": "RGB888"},
+                        controls={"FrameRate": self.fps},
+                    )
+                    self._picam.configure(config)
+                    pix_fmt = "RGB888"
                 self._picam.start()
                 self._backend = "picamera2"
-                logger.info("CameraStream picamera2 %sx%s@%sfps", self.width, self.height, self.fps)
+                self._picam_pixel_format = pix_fmt
+                logger.info(
+                    "CameraStream picamera2 %sx%s@%sfps format=%s",
+                    self.width,
+                    self.height,
+                    self.fps,
+                    pix_fmt,
+                )
                 return
             except Exception as exc:
                 logger.warning(
@@ -82,9 +101,10 @@ class CameraStream:
     def read(self) -> tuple[bool, np.ndarray]:
         if self._backend == "picamera2":
             assert self._picam is not None
-            rgb = self._picam.capture_array()
-            bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-            return True, bgr
+            frame = self._picam.capture_array()
+            if getattr(self, "_picam_pixel_format", "BGR888") == "RGB888":
+                frame = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
+            return True, frame
 
         if self._backend in ("opencv", "file"):
             assert self._cap is not None
