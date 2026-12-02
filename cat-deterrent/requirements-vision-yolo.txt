@@ -1,0 +1,3 @@
+# Optional: Ultralytics YOLO (pulls ~500MB PyTorch wheel on Raspberry Pi — slow/flaky on Pi 3)
+-r requirements-vision.txt
+ultralytics>=8.0.0

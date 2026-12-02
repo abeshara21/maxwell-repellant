@@ -2,7 +2,9 @@
 
 Detect cats with the Pi camera, print image location, and auto-record short clips when a cat is in frame. Clips roll over when storage exceeds a configurable cap (default **1 GB**).
 
-Clawing vs normal is **not** classified yet — use generic COCO cat detection now, then label clips offline for a future fine-tuned model.
+**Default detector on the Pi:** OpenCV **MobileNet-SSD** (~23 MB model download). This avoids the ~500 MB **PyTorch** wheel that `ultralytics` pulls in.
+
+Clawing vs normal is **not** classified yet — generic cat detection now, then label clips offline for a future fine-tuned model.
 
 ## Pi setup
 
@@ -10,10 +12,45 @@ Clawing vs normal is **not** classified yet — use generic COCO cat detection n
 sudo apt install -y python3-picamera2 libcamera-apps
 cd ~/maxwell-repellant/cat-deterrent
 source .venv/bin/activate
+pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-First run downloads `yolov8n.pt` (~6 MB).
+First `cat_watch` run downloads MobileNet weights into `data/models/` (~23 MB).
+
+### If `pip` hangs on a huge `torch` download
+
+That means **ultralytics** is being installed. Stop with Ctrl+C, then:
+
+```bash
+pip cache purge
+pip uninstall -y torch ultralytics 2>/dev/null || true
+pip install -r requirements-vision.txt
+pip install -r requirements-hardware.txt
+```
+
+Use OpenCV only (recommended on **Pi 3**):
+
+```bash
+export CAT_DETERRENT_DETECTOR=opencv
+python cat_watch.py
+```
+
+Optional YOLO (Pi 4+, stable network, long timeout):
+
+```bash
+pip install --default-timeout=600 -r requirements-vision-yolo.txt
+export CAT_DETERRENT_DETECTOR=yolo
+```
+
+**Python 3.13** on the Pi can make huge wheels harder to install; if installs keep failing, recreate the venv with 3.11:
+
+```bash
+sudo apt install -y python3.11-venv
+python3.11 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
 
 ## Run
 
@@ -23,6 +60,8 @@ python cat_watch.py
 
 | Option | Purpose |
 |--------|---------|
+| `--detector opencv` | Force MobileNet (no PyTorch) |
+| `--detector yolo` | Force Ultralytics (must be installed) |
 | `--preview` | Show live boxes (needs display) |
 | `--no-record` | Detection only, no files |
 | `--data-dir PATH` | Clip folder (default `data/clips`) |
@@ -30,11 +69,12 @@ python cat_watch.py
 | `--conf 0.45` | Detection threshold |
 | `--video-file path` | Test from file instead of camera |
 
-### Storage env vars
+### Env vars
 
 ```bash
 export CAT_DETERRENT_DATA_DIR=data/clips
 export CAT_DETERRENT_MAX_CLIP_GB=1
+export CAT_DETERRENT_DETECTOR=opencv
 ```
 
 When the cap is exceeded, **oldest** `.mp4` + `.json` pairs are deleted.

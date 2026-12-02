@@ -22,6 +22,7 @@ from vision.config import (
     DATA_DIR,
     DETECT_EVERY_N_FRAMES,
     DETECTION_CONFIDENCE,
+    DETECTOR_BACKEND,
     MAX_STORAGE_BYTES,
     YOLO_MODEL_NAME,
 )
@@ -53,7 +54,7 @@ def _draw_overlay(frame, detections: list[Detection]) -> None:
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Cat detection, localization, and clip capture")
-    parser.add_argument("--mock", action="store_true", help="No Pi camera / no YOLO (dry run)")
+    parser.add_argument("--mock", action="store_true", help="No Pi camera / no detector (dry run)")
     parser.add_argument("--video-file", type=Path, help="Use a video file instead of live camera")
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR, help="Clip output directory")
     parser.add_argument(
@@ -63,6 +64,12 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         help="Rolling storage cap in bytes (default from CAT_DETERRENT_MAX_CLIP_GB)",
     )
     parser.add_argument("--conf", type=float, default=DETECTION_CONFIDENCE)
+    parser.add_argument(
+        "--detector",
+        choices=("auto", "opencv", "yolo"),
+        default=DETECTOR_BACKEND if DETECTOR_BACKEND in ("auto", "opencv", "yolo") else "auto",
+        help="opencv=MobileNet (no PyTorch); yolo=Ultralytics",
+    )
     parser.add_argument("--model", default=YOLO_MODEL_NAME)
     parser.add_argument("--width", type=int, default=CAMERA_WIDTH)
     parser.add_argument("--height", type=int, default=CAMERA_HEIGHT)
@@ -97,7 +104,14 @@ def main(argv: list[str] | None = None) -> int:
         mock=args.mock,
         video_file=args.video_file,
     )
-    detector = CatDetector(mock=args.mock, confidence=args.conf, model_name=args.model)
+    detector = CatDetector(
+        mock=args.mock,
+        confidence=args.conf,
+        model_name=args.model,
+        backend=args.detector,
+    )
+    if not args.mock:
+        print(f"detector backend: {detector.backend}")
     recorder = ClipRecorder(
         store,
         width=camera.width,

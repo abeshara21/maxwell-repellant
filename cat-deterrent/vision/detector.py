@@ -1,52 +1,58 @@
-"""Cat detection and localization (COCO pretrained YOLO)."""
+"""Cat detection and localization (OpenCV DNN default; optional YOLO)."""
 
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 
 from hardware.platform import get_platform, should_use_mock
-from vision.config import COCO_CAT_CLASS_ID, DETECTION_CONFIDENCE, YOLO_MODEL_NAME
+from vision.config import (
+    COCO_CAT_CLASS_ID,
+    DETECTION_CONFIDENCE,
+    DETECTOR_BACKEND,
+    YOLO_MODEL_NAME,
+)
 from vision.types import Detection
 
 logger = logging.getLogger(__name__)
 
+DetectorBackend = Literal["auto", "opencv", "yolo"]
 
-class CatDetector:
-    """Runs YOLO on BGR frames; returns cat boxes only."""
 
-    def __init__(
-        self,
-        mock: bool | None = None,
-        confidence: float = DETECTION_CONFIDENCE,
-        model_name: str = YOLO_MODEL_NAME,
-    ) -> None:
-        self.confidence = confidence
-        self._mock = should_use_mock(mock)
-        self._model: Any = None
-        self._imgsz = get_platform().detector_input_size
+def _ultralytics_available() -> bool:
+    try:
+        import ultralytics  # noqa: F401
 
-        if self._mock:
-            logger.info("CatDetector mock mode (no inference)")
-            return
+        return True
+    except ImportError:
+        return False
 
+
+def _resolve_backend(requested: str) -> str:
+    if requested == "auto":
+        if _ultralytics_available():
+            return "yolo"
+        return "opencv"
+    if requested == "yolo" and not _ultralytics_available():
+        raise RuntimeError(
+            "CAT_DETERRENT_DETECTOR=yolo but ultralytics is not installed. "
+            "Use opencv (default) or pip install -r requirements-vision-yolo.txt"
+        )
+    return requested
+
+
+class _YoloBackend:
+    def __init__(self, confidence: float, model_name: str, imgsz: int) -> None:
         from ultralytics import YOLO
 
+        self.confidence = confidence
+        self._imgsz = imgsz
         self._model = YOLO(model_name)
-        logger.info(
-            "CatDetector loaded %s imgsz=%s conf=%.2f",
-            model_name,
-            self._imgsz,
-            confidence,
-        )
+        logger.info("CatDetector YOLO %s imgsz=%s", model_name, imgsz)
 
     def detect(self, frame_bgr: np.ndarray) -> list[Detection]:
-        if self._mock:
-            return []
-
-        assert self._model is not None
         results = self._model.predict(
             source=frame_bgr,
             imgsz=self._imgsz,
@@ -75,3 +81,46 @@ class CatDetector:
                 )
             )
         return detections
+
+
+class CatDetector:
+    """Runs cat detection; defaults to OpenCV MobileNet on Pi (no PyTorch)."""
+
+    def __init__(
+        self,
+        mock: bool | None = None,
+        confidence: float = DETECTION_CONFIDENCE,
+        model_name: str = YOLO_MODEL_NAME,
+        backend: str | None = None,
+    ) -> None:
+        self.confidence = confidence
+        self._mock = should_use_mock(mock)
+        self._impl: Any = None
+        self._backend = "mock"
+
+        if self._mock:
+            logger.info("CatDetector mock mode (no inference)")
+            return
+
+        resolved = _resolve_backend((backend or DETECTOR_BACKEND).lower())
+        if resolved == "yolo":
+            self._impl = _YoloBackend(
+                confidence, model_name, get_platform().detector_input_size
+            )
+            self._backend = "yolo"
+        else:
+            from vision.mobilenet_detector import OpenCvMobilenetDetector
+
+            self._impl = OpenCvMobilenetDetector(confidence)
+            self._backend = "opencv"
+        logger.info("CatDetector backend=%s conf=%.2f", self._backend, confidence)
+
+    @property
+    def backend(self) -> str:
+        return self._backend
+
+    def detect(self, frame_bgr: np.ndarray) -> list[Detection]:
+        if self._mock:
+            return []
+        assert self._impl is not None
+        return self._impl.detect(frame_bgr)

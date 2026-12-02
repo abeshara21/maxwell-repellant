@@ -7,6 +7,13 @@ from pathlib import Path
 
 # COCO class id for "cat" in YOLO pretrained models
 COCO_CAT_CLASS_ID = 15
+# MobileNet-SSD (VOC) class index for "cat"
+VOC_MOBILENET_CAT_CLASS_ID = 8
+
+# auto | opencv | yolo  — opencv avoids multi-hundred-MB PyTorch on the Pi
+DETECTOR_BACKEND = os.environ.get("CAT_DETERRENT_DETECTOR", "auto").strip().lower()
+
+MODEL_DIR = Path(os.environ.get("CAT_DETERRENT_MODEL_DIR", "data/models"))
 
 DATA_DIR = Path(os.environ.get("CAT_DETERRENT_DATA_DIR", "data/clips"))
 
