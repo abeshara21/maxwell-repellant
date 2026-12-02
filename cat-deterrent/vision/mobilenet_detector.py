@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import shutil
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -15,18 +16,18 @@ from vision.types import Detection
 
 logger = logging.getLogger(__name__)
 
-_PROTO_URLS = (
-    "https://github.com/opencv/opencv_extra/raw/4.x/testdata/dnn/"
-    "MobileNetSSD_deploy.prototxt",
-    "https://raw.githubusercontent.com/chuanqi305/MobileNet-SSD/master/"
-    "MobileNetSSD_deploy.prototxt",
+# OpenCV dnn models.yml (5.x) — PINTO0309 mirror; chuanqi305/opencv_extra links often 404 now
+_MODEL_BASE = (
+    "https://github.com/PINTO0309/MobileNet-SSD-RealSense/raw/refs/heads/master/"
+    "caffemodel/MobileNetSSD"
 )
 
-_WEIGHTS_URLS = (
-    "https://github.com/opencv/opencv_extra/raw/4.x/testdata/dnn/"
-    "MobileNetSSD_deploy.caffemodel",
-    "https://media.githubusercontent.com/media/chuanqi305/MobileNet-SSD/master/"
-    "mobilenet_iter_73000.caffemodel",
+_PROTO_URLS = (f"{_MODEL_BASE}/MobileNetSSD_deploy.prototxt",)
+
+_WEIGHTS_URLS = (f"{_MODEL_BASE}/MobileNetSSD_deploy.caffemodel",)
+
+_BUNDLED_PROTO = (
+    Path(__file__).resolve().parent.parent / "models" / "MobileNetSSD_deploy.prototxt"
 )
 
 _USER_AGENT = "cat-deterrent/1.0 (+https://github.com/abeshara21/maxwell-repellant)"
@@ -38,7 +39,7 @@ def _download_first(urls: tuple[str, ...], dest: Path) -> None:
     for url in urls:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
-            with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310
+            with urllib.request.urlopen(req, timeout=300) as resp:  # noqa: S310
                 dest.write_bytes(resp.read())
             logger.info("downloaded %s from %s", dest.name, url)
             return
@@ -48,8 +49,7 @@ def _download_first(urls: tuple[str, ...], dest: Path) -> None:
     raise RuntimeError(
         f"Could not download {dest.name}. Tried:\n  - "
         + "\n  - ".join(errors)
-        + "\nManual fix: wget one of the URLs into "
-        + str(dest.parent)
+        + f"\nManual: wget {_WEIGHTS_URLS[0]} -O {dest}"
     )
 
 
@@ -57,12 +57,19 @@ def _ensure_models(model_dir: Path) -> tuple[Path, Path]:
     model_dir.mkdir(parents=True, exist_ok=True)
     prototxt = model_dir / "MobileNetSSD_deploy.prototxt"
     weights = model_dir / "MobileNetSSD_deploy.caffemodel"
+
     if not prototxt.exists():
-        logger.info("fetching %s", prototxt.name)
-        _download_first(_PROTO_URLS, prototxt)
+        if _BUNDLED_PROTO.is_file():
+            shutil.copy2(_BUNDLED_PROTO, prototxt)
+            logger.info("using bundled %s", _BUNDLED_PROTO)
+        else:
+            logger.info("fetching %s", prototxt.name)
+            _download_first(_PROTO_URLS, prototxt)
+
     if not weights.exists():
         logger.info("fetching %s (~23 MB)", weights.name)
         _download_first(_WEIGHTS_URLS, weights)
+
     return prototxt, weights
 
 

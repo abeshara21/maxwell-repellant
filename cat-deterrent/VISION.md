@@ -42,11 +42,10 @@ First `cat_watch` run downloads MobileNet files into `data/models/` (~23 MB). If
 
 ```bash
 mkdir -p data/models
-wget -O data/models/MobileNetSSD_deploy.prototxt \
-  https://github.com/opencv/opencv_extra/raw/4.x/testdata/dnn/MobileNetSSD_deploy.prototxt
 wget -O data/models/MobileNetSSD_deploy.caffemodel \
-  https://github.com/opencv/opencv_extra/raw/4.x/testdata/dnn/MobileNetSSD_deploy.caffemodel
+  "https://github.com/PINTO0309/MobileNet-SSD-RealSense/raw/refs/heads/master/caffemodel/MobileNetSSD/MobileNetSSD_deploy.caffemodel"
 ```
+(prototxt ships in `cat-deterrent/models/` after `git pull`.)
 
 ### If `pip` hangs on a huge `torch` download
 
