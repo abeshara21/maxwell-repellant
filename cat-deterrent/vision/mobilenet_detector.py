@@ -78,6 +78,10 @@ class OpenCvMobilenetDetector:
 
     def __init__(self, confidence: float = DETECTION_CONFIDENCE) -> None:
         self.confidence = confidence
+        if not hasattr(cv2.dnn, "readNetFromCaffe"):
+            raise RuntimeError(
+                "OpenCV build has no Caffe support (readNetFromCaffe missing)"
+            )
         prototxt, weights = _ensure_models(MODEL_DIR)
         self._net = cv2.dnn.readNetFromCaffe(str(prototxt), str(weights))
         logger.info("OpenCvMobilenetDetector loaded from %s", MODEL_DIR)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Literal
 
-import numpy as np
+import cv2
 
 from hardware.platform import get_platform, should_use_mock
 from vision.config import (
@@ -83,8 +83,22 @@ class _YoloBackend:
         return detections
 
 
+def _create_opencv_detector(confidence: float) -> tuple[Any, str]:
+    """Prefer MobileNet Caffe when available; else YOLOX ONNX (pip opencv-headless)."""
+    if hasattr(cv2.dnn, "readNetFromCaffe"):
+        try:
+            from vision.mobilenet_detector import OpenCvMobilenetDetector
+
+            return OpenCvMobilenetDetector(confidence), "opencv-mobilenet"
+        except Exception as exc:
+            logger.warning("MobileNet Caffe failed (%s); using YOLOX ONNX", exc)
+    from vision.yolox_detector import OpenCvYoloxDetector
+
+    return OpenCvYoloxDetector(confidence), "opencv-yolox"
+
+
 class CatDetector:
-    """Runs cat detection; defaults to OpenCV MobileNet on Pi (no PyTorch)."""
+    """Runs cat detection; defaults to OpenCV DNN on Pi (no PyTorch)."""
 
     def __init__(
         self,
@@ -109,10 +123,7 @@ class CatDetector:
             )
             self._backend = "yolo"
         else:
-            from vision.mobilenet_detector import OpenCvMobilenetDetector
-
-            self._impl = OpenCvMobilenetDetector(confidence)
-            self._backend = "opencv"
+            self._impl, self._backend = _create_opencv_detector(confidence)
         logger.info("CatDetector backend=%s conf=%.2f", self._backend, confidence)
 
     @property

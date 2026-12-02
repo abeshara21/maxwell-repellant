@@ -2,7 +2,7 @@
 
 Detect cats with the Pi camera, print image location, and auto-record short clips when a cat is in frame. Clips roll over when storage exceeds a configurable cap (default **1 GB**).
 
-**Default detector on the Pi:** OpenCV **MobileNet-SSD** (~23 MB model download). This avoids the ~500 MB **PyTorch** wheel that `ultralytics` pulls in.
+**Default detector on the Pi:** OpenCV **YOLOX ONNX** (~34 MB download). Pip’s `opencv-python-headless` has no Caffe (`readNetFromCaffe`), so we use `cv2.dnn.readNet` + ONNX — no PyTorch.
 
 Clawing vs normal is **not** classified yet — generic cat detection now, then label clips offline for a future fine-tuned model.
 
@@ -38,14 +38,17 @@ Test the sensor before `cat_watch`:
 libcamera-hello --timeout 2000
 ```
 
-First `cat_watch` run downloads MobileNet files into `data/models/` (~23 MB). If download fails (404), `git pull` for the latest URLs or:
+First `cat_watch` run downloads **YOLOX** into `data/models/` (~34 MB), or run `python tools/download_models.py`.
+
+Pi 3 uses 416×416 input by default; override with `export CAT_DETERRENT_YOLOX_SIZE=640`.
+
+Manual download:
 
 ```bash
 mkdir -p data/models
-wget -O data/models/MobileNetSSD_deploy.caffemodel \
-  "https://github.com/PINTO0309/MobileNet-SSD-RealSense/raw/refs/heads/master/caffemodel/MobileNetSSD/MobileNetSSD_deploy.caffemodel"
+wget -O data/models/object_detection_yolox_2022nov.onnx \
+  "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/object_detection_yolox/object_detection_yolox_2022nov.onnx"
 ```
-(prototxt ships in `cat-deterrent/models/` after `git pull`.)
 
 ### If `pip` hangs on a huge `torch` download
 
