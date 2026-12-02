@@ -62,7 +62,12 @@ class CameraStream:
                 logger.info("CameraStream picamera2 %sx%s@%sfps", self.width, self.height, self.fps)
                 return
             except Exception as exc:
-                logger.warning("picamera2 unavailable (%s), falling back to OpenCV", exc)
+                logger.warning(
+                    "picamera2 unavailable (%s), falling back to OpenCV. "
+                    "CSI camera: sudo apt install python3-picamera2 && "
+                    "recreate venv with python3 -m venv .venv --system-site-packages",
+                    exc,
+                )
 
         self._cap = cv2.VideoCapture(0)
         if self._cap.isOpened():

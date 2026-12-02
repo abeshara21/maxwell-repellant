@@ -14,12 +14,39 @@ This error appears when running **`manual_control.py`** (or servo tests) before 
 ```bash
 sudo apt install -y python3-picamera2 libcamera-apps
 cd ~/maxwell-repellant/cat-deterrent
+```
+
+**CSI camera + venv:** `apt` installs `picamera2` for **system** Python. Use either:
+
+```bash
+python3 -m venv .venv --system-site-packages
 source .venv/bin/activate
-pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-First `cat_watch` run downloads MobileNet weights into `data/models/` (~23 MB).
+or: `pip install picamera2` inside an existing venv (if a wheel exists for your Python version).
+
+```bash
+pip install --upgrade pip
+pip install -r requirements.txt
+python -c "from picamera2 import Picamera2; print('picamera2 ok')"
+```
+
+Test the sensor before `cat_watch`:
+
+```bash
+libcamera-hello --timeout 2000
+```
+
+First `cat_watch` run downloads MobileNet files into `data/models/` (~23 MB). If download fails (404), `git pull` for the latest URLs or:
+
+```bash
+mkdir -p data/models
+wget -O data/models/MobileNetSSD_deploy.prototxt \
+  https://github.com/opencv/opencv_extra/raw/4.x/testdata/dnn/MobileNetSSD_deploy.prototxt
+wget -O data/models/MobileNetSSD_deploy.caffemodel \
+  https://github.com/opencv/opencv_extra/raw/4.x/testdata/dnn/MobileNetSSD_deploy.caffemodel
+```
 
 ### If `pip` hangs on a huge `torch` download
 
