@@ -213,6 +213,71 @@ Cursor can attach to the Pi over SSH like VS Code.
 
 **Tip:** You can also keep the repo on your Windows PC (`Maxwell Repellant`), push to GitHub, and on the Pi run `git pull` — useful when you prefer editing locally without Remote-SSH.
 
+#### First time on the Pi (clone)
+
+1. **SSH into the Pi** (from your PC):
+   ```bash
+   ssh YOUR_USER@YOUR_PI_IP
+   ```
+
+2. **Install Git** (if needed):
+   ```bash
+   sudo apt update
+   sudo apt install -y git
+   ```
+
+3. **Clone the repo:**
+   ```bash
+   cd ~
+   git clone https://github.com/abeshara21/maxwell-repellant.git
+   cd maxwell-repellant/cat-deterrent
+   ```
+
+4. **Python environment + dependencies:**
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
+   pip install --upgrade pip
+   pip install -r requirements.txt
+   ```
+
+5. **Vision on the Pi** (for `cat_watch.py`):
+   ```bash
+   sudo apt install -y python3-picamera2 libcamera-apps
+   ```
+
+6. **Run something to verify:**
+   ```bash
+   python cat_watch.py
+   # or: python manual_control.py --line
+   ```
+
+---
+
+### Later updates (pull)
+
+On the Pi, whenever you’ve pushed new commits from your PC:
+
+```bash
+cd ~/maxwell-repellant
+git pull origin main
+cd cat-deterrent
+source .venv/bin/activate
+pip install -r requirements.txt   # only if requirements changed
+```
+
+---
+
+### Optional
+
+| Goal | Command |
+|------|---------|
+| See remote URL | `git remote -v` |
+| Private repo / auth errors | Use [GitHub fine-grained token](https://github.com/settings/tokens) or SSH key on the Pi |
+| Copy without Git | `scp -r` the folder from Windows, then same `venv` + `pip` steps |
+
+Replace `YOUR_USER` and `YOUR_PI_IP` with what you set in Raspberry Pi Imager (`hostname -I` on the Pi for the IP). See also `cat-deterrent/RASPBERRY-PI-RUN-AND-TEST.md`.
+
 ---
 
 #### Which option to choose?
