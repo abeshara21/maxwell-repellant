@@ -19,7 +19,11 @@ from control.config import (
     AIM_KP_PAN,
     AIM_KP_TILT,
     AIM_MAX_STEP_DEG,
+    LOST_TARGET_S,
     PAN_AIM_INVERT,
+    SEARCH_INTERVAL_S,
+    SEARCH_PAN_STEPS,
+    SEARCH_TILT_LEVELS,
     TILT_AIM_INVERT,
 )
 from hardware.platform import get_platform
@@ -87,6 +91,11 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help="Log pan/tilt commands without writing servos",
     )
+    parser.add_argument(
+        "--no-search",
+        action="store_true",
+        help="Hold position when no cat (disable pan/tilt search sweep)",
+    )
     parser.add_argument("--conf", type=float, default=DETECTION_CONFIDENCE)
     parser.add_argument(
         "--detector",
@@ -130,6 +139,12 @@ def main(argv: list[str] | None = None) -> int:
         f"max_step={AIM_MAX_STEP_DEG}° deadband={AIM_DEADBAND} "
         f"invert pan={PAN_AIM_INVERT} tilt={TILT_AIM_INVERT}"
     )
+    if not args.no_search:
+        print(
+            f"search: every {SEARCH_INTERVAL_S}s, "
+            f"{SEARCH_TILT_LEVELS} tilt level(s), {SEARCH_PAN_STEPS} pan step(s); "
+            f"pause {LOST_TARGET_S}s after last cat"
+        )
     print("Tune servo limits in hardware/config.py; test mech with manual_control.py first.")
     print("Pump is disabled in v1 (future: fire when on_target). Ctrl+C to stop.")
 
@@ -150,7 +165,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"detector backend: {detector.backend}")
 
     servos = ServoController(mock=_servo_mock(args))
-    tracker = ClosedLoopTracker(servos, dry_run=args.dry_servos)
+    tracker = ClosedLoopTracker(
+        servos,
+        dry_run=args.dry_servos,
+        search_enabled=False if args.no_search else None,
+    )
     print(f"pan={servos.pan:.0f}° tilt={servos.tilt:.0f}°")
 
     running = True
@@ -191,12 +210,15 @@ def main(argv: list[str] | None = None) -> int:
             best = pick_best_cat(last_detections)
             tracker.update(best, camera.width, camera.height)
 
-            if best is not None and frame_index % (DETECT_EVERY_N_FRAMES * 5) == 0:
-                status = "LOCKED" if tracker.on_target else "tracking"
-                print(
-                    f"{status} pan={servos.pan:.0f}° tilt={servos.tilt:.0f}° "
-                    f"conf={best.confidence:.2f}"
-                )
+            if frame_index % (DETECT_EVERY_N_FRAMES * 5) == 0:
+                if best is not None:
+                    status = "LOCKED" if tracker.on_target else "tracking"
+                    print(
+                        f"{status} pan={servos.pan:.0f}° tilt={servos.tilt:.0f}° "
+                        f"conf={best.confidence:.2f}"
+                    )
+                elif tracker.searching:
+                    print(f"SEARCH pan={servos.pan:.0f}° tilt={servos.tilt:.0f}°")
 
             if use_gui or web_preview is not None:
                 vis = frame.copy()

@@ -46,6 +46,21 @@ Defaults live in `control/config.py` (override with env vars):
 | Pan sign flip | `CAT_DETERRENT_PAN_AIM_INVERT` | `true` (matches swapped left/right in manual control) |
 | Tilt sign flip | `CAT_DETERRENT_TILT_AIM_INVERT` | `false` |
 
+### Idle search (no cat)
+
+When nothing is detected, the rig **scans pan** at several **tilt** heights, advancing one pose every interval. After a cat disappears, search waits `LOST_TARGET_S` so brief dropouts do not jerk the servos.
+
+| Constant | Env | Default |
+|----------|-----|---------|
+| Search on | `CAT_DETERRENT_SEARCH_ENABLED` | `true` |
+| Step interval | `CAT_DETERRENT_SEARCH_INTERVAL_S` | 2 s |
+| Pan positions per tilt | `CAT_DETERRENT_SEARCH_PAN_STEPS` | 5 (min→max) |
+| Tilt levels | `CAT_DETERRENT_SEARCH_TILT_LEVELS` | 3 (evenly between `TILT_MIN`/`TILT_MAX`) |
+| Tilt list override | `CAT_DETERRENT_SEARCH_TILTS` | *(empty)* — e.g. `45,90,135` |
+| Pause after last cat | `CAT_DETERRENT_LOST_TARGET_S` | 2 s |
+
+Disable search: `python cat_track.py --no-search` or `CAT_DETERRENT_SEARCH_ENABLED=0`.
+
 Start conservative on Pi 3: small `AIM_MAX_STEP`, moderate gains, then increase until tracking is stable without oscillation.
 
 ## Safety
@@ -58,5 +73,6 @@ Start conservative on Pi 3: small `AIM_MAX_STEP`, moderate gains, then increase 
 
 - `control/config.py` — gains, deadband, invert flags
 - `control/aim_mapper.py` — normalized error → bounded pan/tilt step
-- `control/closed_loop.py` — `ClosedLoopTracker` + `ServoController`
+- `control/search_pattern.py` — pan sweep waypoints at multiple tilts
+- `control/closed_loop.py` — `ClosedLoopTracker` + search + `ServoController`
 - `cat_track.py` — camera + detector + tracker loop (mirrors `cat_watch.py`)

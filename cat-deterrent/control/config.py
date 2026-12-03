@@ -30,5 +30,12 @@ AIM_DEADBAND = _float_env("CAT_DETERRENT_AIM_DEADBAND", 0.10)
 PAN_AIM_INVERT = _bool_env("CAT_DETERRENT_PAN_AIM_INVERT", True)
 TILT_AIM_INVERT = _bool_env("CAT_DETERRENT_TILT_AIM_INVERT", False)
 
-# After target lost, hold position (no return-to-center in v1)
+# After target lost, hold position briefly before starting a search sweep
 LOST_TARGET_S = _float_env("CAT_DETERRENT_LOST_TARGET_S", 2.0)
+
+SEARCH_ENABLED = _bool_env("CAT_DETERRENT_SEARCH_ENABLED", True)
+SEARCH_INTERVAL_S = _float_env("CAT_DETERRENT_SEARCH_INTERVAL_S", 2.0)
+SEARCH_PAN_STEPS = int(_float_env("CAT_DETERRENT_SEARCH_PAN_STEPS", 5))
+SEARCH_TILT_LEVELS = int(_float_env("CAT_DETERRENT_SEARCH_TILT_LEVELS", 3))
+# Override tilt list, e.g. "40,90,140" — else levels are spread between TILT_MIN/MAX
+SEARCH_TILT_ANGLES = os.environ.get("CAT_DETERRENT_SEARCH_TILTS", "").strip()

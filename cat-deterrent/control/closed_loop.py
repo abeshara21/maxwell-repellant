@@ -6,6 +6,16 @@ import logging
 import time
 
 from control.aim_mapper import AimError, error_from_detection, proportional_step
+from control.config import (
+    LOST_TARGET_S,
+    SEARCH_ENABLED,
+    SEARCH_INTERVAL_S,
+    SEARCH_PAN_STEPS,
+    SEARCH_TILT_ANGLES,
+    SEARCH_TILT_LEVELS,
+)
+from control.search_pattern import PanTiltSearch, build_search_waypoints, parse_tilt_angles
+from hardware.config import TILT_MAX, TILT_MIN
 from hardware.servo_controller import ServoController
 from vision.types import Detection
 
@@ -13,22 +23,83 @@ logger = logging.getLogger(__name__)
 
 
 class ClosedLoopTracker:
-    """Proportional aim toward image center; no pump in v1."""
+    """Proportional aim toward image center; idle pan/tilt search when no cat."""
 
-    def __init__(self, servos: ServoController, *, dry_run: bool = False) -> None:
+    def __init__(
+        self,
+        servos: ServoController,
+        *,
+        dry_run: bool = False,
+        search_enabled: bool | None = None,
+    ) -> None:
         self._servos = servos
         self._dry_run = dry_run
         self._on_target = False
         self._last_error: AimError | None = None
         self._last_target_time: float | None = None
+        self._searching = False
+        self._had_target_last_frame = False
+
+        use_search = SEARCH_ENABLED if search_enabled is None else search_enabled
+        self._search: PanTiltSearch | None = None
+        if use_search:
+            tilts = parse_tilt_angles(
+                SEARCH_TILT_ANGLES,
+                levels=SEARCH_TILT_LEVELS,
+                tilt_min=TILT_MIN,
+                tilt_max=TILT_MAX,
+            )
+            waypoints = build_search_waypoints(tilts, SEARCH_PAN_STEPS)
+            self._search = PanTiltSearch(waypoints, SEARCH_INTERVAL_S)
+            logger.info(
+                "search enabled: %d waypoints every %.1fs (tilts=%s pan_steps=%d)",
+                len(waypoints),
+                SEARCH_INTERVAL_S,
+                [round(t) for t in tilts],
+                SEARCH_PAN_STEPS,
+            )
 
     @property
     def on_target(self) -> bool:
         return self._on_target
 
     @property
+    def searching(self) -> bool:
+        return self._searching
+
+    @property
     def last_error(self) -> AimError | None:
         return self._last_error
+
+    def _apply_pose(self, pan: float, tilt: float, *, log_prefix: str) -> None:
+        if self._dry_run:
+            logger.info(
+                "%s dry-run pan %.1f→%.1f tilt %.1f→%.1f",
+                log_prefix,
+                self._servos.pan,
+                pan,
+                self._servos.tilt,
+                tilt,
+            )
+            return
+        self._servos.set_pan(pan)
+        self._servos.set_tilt(tilt)
+
+    def _idle_search(self, now: float) -> None:
+        if self._search is None:
+            self._searching = False
+            return
+
+        if self._last_target_time is not None and now - self._last_target_time < LOST_TARGET_S:
+            self._searching = False
+            return
+
+        self._searching = True
+        step = self._search.maybe_step(now)
+        if step is None:
+            return
+        pan, tilt = step
+        self._apply_pose(pan, tilt, log_prefix="search")
 
     def update(
         self,
@@ -36,12 +107,23 @@ class ClosedLoopTracker:
         frame_width: int,
         frame_height: int,
     ) -> None:
+        now = time.monotonic()
+
         if detection is None:
             self._on_target = False
             self._last_error = None
+            if self._had_target_last_frame and self._search is not None:
+                self._search.reset()
+            self._had_target_last_frame = False
+            self._idle_search(now)
             return
 
-        self._last_target_time = time.monotonic()
+        self._had_target_last_frame = True
+        self._searching = False
+        if self._search is not None:
+            self._search.reset()
+
+        self._last_target_time = now
         err = error_from_detection(detection, frame_width, frame_height)
         self._last_error = err
 
@@ -53,20 +135,7 @@ class ClosedLoopTracker:
             logger.debug("on target ex=%.3f ey=%.3f", err.ex, err.ey)
             return
 
-        if self._dry_run:
-            logger.info(
-                "aim dry-run pan %.1f→%.1f tilt %.1f→%.1f ex=%.3f ey=%.3f",
-                self._servos.pan,
-                new_pan,
-                self._servos.tilt,
-                new_tilt,
-                err.ex,
-                err.ey,
-            )
-            return
-
-        self._servos.set_pan(new_pan)
-        self._servos.set_tilt(new_tilt)
+        self._apply_pose(new_pan, new_tilt, log_prefix="aim")
 
     def close(self) -> None:
         self._servos.close()
