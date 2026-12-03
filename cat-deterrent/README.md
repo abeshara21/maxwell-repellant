@@ -55,3 +55,11 @@ No servos required. See **[VISION.md](VISION.md)**.
 ```bash
 python cat_watch.py
 ```
+
+## Phase 3 — Closed-loop tracking
+
+Requires servos (or `--mock` / `--dry-servos` for dev). See **[TRACKING.md](TRACKING.md)**.
+
+```bash
+python cat_track.py --preview-web
+```

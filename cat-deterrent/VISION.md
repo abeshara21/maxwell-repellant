@@ -152,8 +152,12 @@ Use a local video with a cat:
 python cat_watch.py --video-file sample.mp4 --data-dir data/clips
 ```
 
+## Phase 3 — closed-loop aiming
+
+Pan/tilt tracking from detections: see **[TRACKING.md](TRACKING.md)** and run `python cat_track.py`.
+
 ## Next steps
 
 - Collect labeled clips (clawing vs normal).
 - Fine-tune YOLO or train a small behavior classifier on crops / clips.
-- Wire detections into pan/tilt (Phase 3) when servos are ready.
+- Tune aim gains on the rig; add pump-on-target when tracking is stable.

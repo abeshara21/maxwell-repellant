@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
-import grp
 import os
+
+try:
+    import grp
+except ModuleNotFoundError:
+    grp = None  # non-Linux dev (mock mode)
 import subprocess
 from pathlib import Path
 
@@ -11,6 +15,8 @@ I2C_DEVICE = Path("/dev/i2c-1")
 
 
 def _user_in_group(name: str) -> bool:
+    if grp is None:
+        return True
     try:
         gid = grp.getgrnam(name).gr_gid
         return gid in os.getgroups()

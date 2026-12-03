@@ -139,11 +139,11 @@ class ManualControlSession:
             self.print_status()
             return True
         if key in ("a", "left"):
-            self.servos.nudge_pan(-5)
+            self.servos.nudge_pan(5)
             self.print_status()
             return True
         if key in ("d", "right"):
-            self.servos.nudge_pan(5)
+            self.servos.nudge_pan(-5)
             self.print_status()
             return True
         if key in ("fire", "space", " "):

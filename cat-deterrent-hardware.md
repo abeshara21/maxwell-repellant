@@ -2,9 +2,8 @@
 
 **Project Goal**: Raspberry Pi-based system that detects a cat in a designated area and aims a water jet at it.
 
-**Current Phase**: Object detection (camera + vision) and training clip capture  
-**Also available**: Phase 1 manual hardware control (when servos/pump are wired)  
-**Future Phase**: Closed-loop aiming (cat position as feedback)
+**Current Phase**: Object detection (Phase 2) and **closed-loop aiming** (Phase 3, pan/tilt — no auto pump yet)  
+**Also available**: Phase 1 manual hardware control (when servos/pump are wired)
 
 ---
 
@@ -98,6 +97,9 @@ cat-deterrent/
 │   ├── servo_controller.py      # PCA9685 pan/tilt
 │   └── pump_controller.py       # Relay control
 ├── manual_control.py            # Phase 1 UI
+├── cat_watch.py                 # Phase 2 detection + clips
+├── cat_track.py                 # Phase 3 detection + pan/tilt loop
+├── control/                     # Phase 3 aim mapper + closed loop
 ├── requirements.txt
 ├── README.md
 └── RASPBERRY-PI-RUN-AND-TEST.md
@@ -162,4 +164,4 @@ PUMP_BURST_DURATION = 0.5  # seconds
 
 ---
 
-**Status**: Prototype on **Pi 3**, production target **Pi 4/5**; wiring defined, Phase 1 implemented, platform profiles in code.
+**Status**: Prototype on **Pi 3**, production target **Pi 4/5**; wiring defined; Phase 1–3 modules in tree (pump gated manually until aim tuning is done).
