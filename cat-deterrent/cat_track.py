@@ -25,7 +25,10 @@ from control.config import (
     SEARCH_PAN_STEPS,
     SEARCH_TILT_LEVELS,
     TILT_AIM_INVERT,
+    TRACK_HOLD_S,
+    TRACK_MISS_CYCLES,
 )
+from control.detection_hold import DetectionHold
 from hardware.platform import get_platform
 from hardware.servo_controller import ServoController
 from vision.camera import CameraStream
@@ -48,13 +51,30 @@ def _configure_logging(verbose: bool) -> None:
     logging.basicConfig(level=level, format="%(levelname)s %(name)s: %(message)s")
 
 
-def _draw_overlay(frame, detections: list[Detection], *, on_target: bool) -> None:
+def _draw_overlay(
+    frame,
+    detections: list[Detection],
+    *,
+    on_target: bool,
+    hold_active: bool = False,
+) -> None:
     h, w = frame.shape[:2]
     cx, cy = w // 2, h // 2
     cv2.line(frame, (cx - 20, cy), (cx + 20, cy), (200, 200, 0), 1)
     cv2.line(frame, (cx, cy - 20), (cx, cy + 20), (200, 200, 0), 1)
     if on_target:
         cv2.circle(frame, (cx, cy), 14, (0, 255, 255), 2)
+    if hold_active:
+        cv2.putText(
+            frame,
+            "HOLD",
+            (8, h - 12),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.5,
+            (0, 180, 255),
+            1,
+            cv2.LINE_AA,
+        )
 
     for det in detections:
         cv2.rectangle(frame, (det.x1, det.y1), (det.x2, det.y2), (0, 200, 80), 2)
@@ -145,6 +165,9 @@ def main(argv: list[str] | None = None) -> int:
             f"{SEARCH_TILT_LEVELS} tilt level(s), {SEARCH_PAN_STEPS} pan step(s); "
             f"pause {LOST_TARGET_S}s after last cat"
         )
+    print(
+        f"track hold: {TRACK_HOLD_S:.2f}s, {TRACK_MISS_CYCLES} empty inference cycle(s) to drop"
+    )
     print("Tune servo limits in hardware/config.py; test mech with manual_control.py first.")
     print("Pump is disabled in v1 (future: fire when on_target). Ctrl+C to stop.")
 
@@ -196,6 +219,8 @@ def main(argv: list[str] | None = None) -> int:
 
     frame_index = 0
     last_detections: list[Detection] = []
+    det_hold = DetectionHold(hold_s=TRACK_HOLD_S, miss_cycles=TRACK_MISS_CYCLES)
+    hold_active = False
 
     try:
         while running:
@@ -204,15 +229,27 @@ def main(argv: list[str] | None = None) -> int:
                 time.sleep(0.05)
                 continue
 
-            if frame_index % DETECT_EVERY_N_FRAMES == 0:
+            ran_inference = frame_index % DETECT_EVERY_N_FRAMES == 0
+            if ran_inference:
                 last_detections = detector.detect(frame)
 
-            best = pick_best_cat(last_detections)
+            raw_best = pick_best_cat(last_detections)
+            now = time.monotonic()
+            held = det_hold.resolve(raw_best, now=now, ran_inference=ran_inference)
+            best = held.detection if held is not None else None
+            hold_active = held is not None and not held.fresh
+
             tracker.update(best, camera.width, camera.height)
+
+            overlay_dets = last_detections
+            if hold_active and best is not None and raw_best is None:
+                overlay_dets = [best]
 
             if frame_index % (DETECT_EVERY_N_FRAMES * 5) == 0:
                 if best is not None:
                     status = "LOCKED" if tracker.on_target else "tracking"
+                    if hold_active:
+                        status = f"{status} (hold)"
                     print(
                         f"{status} pan={servos.pan:.0f}° tilt={servos.tilt:.0f}° "
                         f"conf={best.confidence:.2f}"
@@ -222,7 +259,12 @@ def main(argv: list[str] | None = None) -> int:
 
             if use_gui or web_preview is not None:
                 vis = frame.copy()
-                _draw_overlay(vis, last_detections, on_target=tracker.on_target)
+                _draw_overlay(
+                    vis,
+                    overlay_dets,
+                    on_target=tracker.on_target,
+                    hold_active=hold_active,
+                )
                 if web_preview is not None:
                     ok_jpg, buf = cv2.imencode(".jpg", vis, [cv2.IMWRITE_JPEG_QUALITY, 80])
                     if ok_jpg:

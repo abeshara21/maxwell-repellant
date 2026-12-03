@@ -57,9 +57,22 @@ When nothing is detected, the rig **scans pan** at several **tilt** heights, adv
 | Pan positions per tilt | `CAT_DETERRENT_SEARCH_PAN_STEPS` | 5 (min→max) |
 | Tilt levels | `CAT_DETERRENT_SEARCH_TILT_LEVELS` | 3 (evenly between `TILT_MIN`/`TILT_MAX`) |
 | Tilt list override | `CAT_DETERRENT_SEARCH_TILTS` | *(empty)* — e.g. `45,90,135` |
-| Pause after last cat | `CAT_DETERRENT_LOST_TARGET_S` | 2 s |
+| Pause after last cat | `CAT_DETERRENT_LOST_TARGET_S` | 3 s |
 
 Disable search: `python cat_track.py --no-search` or `CAT_DETERRENT_SEARCH_ENABLED=0`.
+
+### Detection hold (avoid search “skipping over” the cat)
+
+Inference runs every **N** frames (`CAT_DETERRENT_DETECT_EVERY` in `vision/config.py`). A single empty result or a skipped frame must not start a pan scan while the cat may still be in view.
+
+| Constant | Env | Default |
+|----------|-----|---------|
+| Hold last bbox | `CAT_DETERRENT_TRACK_HOLD_S` | auto: `(DETECT_EVERY×4)/FPS + 0.75s` |
+| Drop after empty runs | `CAT_DETERRENT_TRACK_MISS_CYCLES` | 3 consecutive inference frames with no cat |
+
+While holding, the tracker keeps aiming at the **last** bbox (preview shows **HOLD**). Search only begins after the hold is cleared **and** `LOST_TARGET_S` elapses.
+
+If scans still pass over cats, increase `TRACK_HOLD_S` or `TRACK_MISS_CYCLES`, or lower `CAT_DETERRENT_DETECT_EVERY` so detections refresh more often.
 
 Start conservative on Pi 3: small `AIM_MAX_STEP`, moderate gains, then increase until tracking is stable without oscillation.
 
@@ -73,6 +86,7 @@ Start conservative on Pi 3: small `AIM_MAX_STEP`, moderate gains, then increase 
 
 - `control/config.py` — gains, deadband, invert flags
 - `control/aim_mapper.py` — normalized error → bounded pan/tilt step
+- `control/detection_hold.py` — reuse last bbox across sparse / missed inference
 - `control/search_pattern.py` — pan sweep waypoints at multiple tilts
 - `control/closed_loop.py` — `ClosedLoopTracker` + search + `ServoController`
 - `cat_track.py` — camera + detector + tracker loop (mirrors `cat_watch.py`)

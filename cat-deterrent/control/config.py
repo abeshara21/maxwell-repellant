@@ -30,8 +30,25 @@ AIM_DEADBAND = _float_env("CAT_DETERRENT_AIM_DEADBAND", 0.10)
 PAN_AIM_INVERT = _bool_env("CAT_DETERRENT_PAN_AIM_INVERT", True)
 TILT_AIM_INVERT = _bool_env("CAT_DETERRENT_TILT_AIM_INVERT", False)
 
-# After target lost, hold position briefly before starting a search sweep
-LOST_TARGET_S = _float_env("CAT_DETERRENT_LOST_TARGET_S", 2.0)
+def _default_track_hold_s() -> float:
+    """Cover several sparse detect gaps (see DETECT_EVERY_N_FRAMES on Pi)."""
+    try:
+        from vision.config import CAMERA_FPS, DETECT_EVERY_N_FRAMES
+
+        fps = max(CAMERA_FPS, 1)
+        return (DETECT_EVERY_N_FRAMES * 4) / fps + 0.75
+    except Exception:
+        return 2.5
+
+
+# After last trusted target (incl. held bbox), wait before search sweep
+LOST_TARGET_S = _float_env("CAT_DETERRENT_LOST_TARGET_S", 3.0)
+
+# Reuse last bbox when inference skipped or briefly empty (default scales with DETECT_EVERY)
+TRACK_HOLD_S = _float_env("CAT_DETERRENT_TRACK_HOLD_S", _default_track_hold_s())
+
+# Consecutive empty inference results before dropping held bbox (within hold window)
+TRACK_MISS_CYCLES = int(_float_env("CAT_DETERRENT_TRACK_MISS_CYCLES", 3))
 
 SEARCH_ENABLED = _bool_env("CAT_DETERRENT_SEARCH_ENABLED", True)
 SEARCH_INTERVAL_S = _float_env("CAT_DETERRENT_SEARCH_INTERVAL_S", 2.0)
