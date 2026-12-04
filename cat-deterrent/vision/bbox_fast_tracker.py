@@ -95,13 +95,13 @@ class _FlowBackend:
         if next_pts is None or status is None:
             self._failures += 1
             self._prev_gray = gray
-            return self._bbox
+            return None
 
         good = status.reshape(-1) == 1
         if good.sum() < 3:
             self._failures += 1
             self._prev_gray = gray
-            return self._bbox
+            return None
 
         self._pts = next_pts[good].reshape(-1, 1, 2)
         self._bbox = self._box_from_points(self._pts)
@@ -161,6 +161,10 @@ class BboxFastTracker:
     @property
     def enabled(self) -> bool:
         return self._backend_name != "off"
+
+    @property
+    def active(self) -> bool:
+        return self._active
 
     def reset(self) -> None:
         self._flow.reset()

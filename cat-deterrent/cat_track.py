@@ -205,11 +205,13 @@ def _resolve_aim_detection(
             raw, lores_w=lores_w, lores_h=lores_h, main_w=frame_w, main_h=frame_h
         )
         yolo_best = pick_best_cat(overlay)
-        if yolo_best is not None and fast.enabled:
-            fast.init_from_detection(frame_bgr, yolo_best)
-            return yolo_best, yolo_best, overlay
         if yolo_best is not None:
+            if fast.enabled:
+                fast.init_from_detection(frame_bgr, yolo_best)
             return yolo_best, yolo_best, overlay
+        if fast.enabled:
+            fast.reset()
+        return None, None, overlay
 
     if fast.enabled:
         tracked = fast.update(frame_bgr, frame_width=frame_w, frame_height=frame_h)
@@ -367,7 +369,16 @@ def main(argv: list[str] | None = None) -> int:
             )
 
             now = time.monotonic()
-            held = det_hold.resolve(aim_raw, now=now, ran_inference=ran_inference)
+            aim_trusted = aim_raw is not None and (
+                (fast.enabled and fast.last_source == "yolo")
+                or (not fast.enabled and ran_inference)
+            )
+            held = det_hold.resolve(
+                aim_raw,
+                now=now,
+                ran_inference=ran_inference,
+                trusted=aim_trusted,
+            )
             best = held.detection if held is not None else None
             hold_active = held is not None and not held.fresh
 

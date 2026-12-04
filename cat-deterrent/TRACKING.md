@@ -63,7 +63,7 @@ Disable search: `python cat_track.py --no-search` or `CAT_DETERRENT_SEARCH_ENABL
 
 ### Detection hold (avoid search “skipping over” the cat)
 
-YOLO inference for `cat_track` runs every **N** frames (`CAT_DETERRENT_TRACK_DETECT_EVERY`, not `CAT_DETERRENT_DETECT_EVERY` used by `cat_watch`). **Fast track** (optical flow / MOSSE) updates the bbox every control frame in between.
+YOLO inference for `cat_track` runs every **N** frames (`CAT_DETERRENT_TRACK_DETECT_EVERY`, not `CAT_DETERRENT_DETECT_EVERY` used by `cat_watch`). **Fast track** (optical flow / MOSSE) updates the bbox between YOLO frames only; an empty YOLO result **clears** fast track immediately (no phantom boxes).
 
 ### Latency / Pi pipeline
 

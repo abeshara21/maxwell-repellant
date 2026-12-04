@@ -39,12 +39,14 @@ class DetectionHold:
         *,
         now: float,
         ran_inference: bool,
+        trusted: bool = True,
     ) -> HeldDetection | None:
         if best is not None:
             self._cached = best
             self._cached_at = now
-            self._miss_streak = 0
-            return HeldDetection(best, fresh=True)
+            if trusted:
+                self._miss_streak = 0
+            return HeldDetection(best, fresh=trusted)
 
         if self._cached is None:
             return None
