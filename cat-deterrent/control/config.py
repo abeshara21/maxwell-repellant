@@ -33,10 +33,10 @@ TILT_AIM_INVERT = _bool_env("CAT_DETERRENT_TILT_AIM_INVERT", False)
 def _default_track_hold_s() -> float:
     """Cover several sparse detect gaps (see DETECT_EVERY_N_FRAMES on Pi)."""
     try:
-        from vision.config import CAMERA_FPS, DETECT_EVERY_N_FRAMES
+        from vision.config import CAMERA_FPS, TRACK_DETECT_EVERY_N_FRAMES
 
         fps = max(CAMERA_FPS, 1)
-        return (DETECT_EVERY_N_FRAMES * 4) / fps + 0.75
+        return (TRACK_DETECT_EVERY_N_FRAMES * 4) / fps + 0.75
     except Exception:
         return 2.5
 

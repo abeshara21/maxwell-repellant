@@ -63,16 +63,48 @@ Disable search: `python cat_track.py --no-search` or `CAT_DETERRENT_SEARCH_ENABL
 
 ### Detection hold (avoid search “skipping over” the cat)
 
-Inference runs every **N** frames (`CAT_DETERRENT_DETECT_EVERY` in `vision/config.py`). A single empty result or a skipped frame must not start a pan scan while the cat may still be in view.
+YOLO inference for `cat_track` runs every **N** frames (`CAT_DETERRENT_TRACK_DETECT_EVERY`, not `CAT_DETERRENT_DETECT_EVERY` used by `cat_watch`). **Fast track** (optical flow / MOSSE) updates the bbox every control frame in between.
+
+### Latency / Pi pipeline
 
 | Constant | Env | Default |
 |----------|-----|---------|
-| Hold last bbox | `CAT_DETERRENT_TRACK_HOLD_S` | auto: `(DETECT_EVERY×4)/FPS + 0.75s` |
+| Detect every N frames (track) | `CAT_DETERRENT_TRACK_DETECT_EVERY` | 5 on Pi 3 prototype, 3 otherwise |
+| Lores detect size | `CAT_DETERRENT_CAM_LORES_WIDTH` / `HEIGHT` | 320×240 |
+| Picamera buffer count | `CAT_DETERRENT_CAM_BUFFER_COUNT` | 2 (use `1` for lowest latency) |
+| Fixed exposure (µs) | `CAT_DETERRENT_CAM_EXPOSURE_US` | *(unset = auto AE)* |
+| Fast bbox backend | `CAT_DETERRENT_FAST_TRACK` | `auto` (`flow` or `mosse`) |
+| Fast track failures to drop | `CAT_DETERRENT_FAST_TRACK_FAIL_FRAMES` | 5 |
+| Control loop FPS cap | `CAT_DETERRENT_CONTROL_FPS` | min(`CAM_FPS`, 30) |
+| Browser preview FPS | `CAT_DETERRENT_PREVIEW_FPS` or `--preview-fps` | 12 |
+
+Background capture (`AsyncCameraStream`) and dual Picamera2 streams are enabled automatically. Debug serial capture: `--sync-camera`.
+
+**Pi 3 + Camera V2 starter profile:**
+
+```bash
+export CAT_DETERRENT_TRACK_DETECT_EVERY=5
+export CAT_DETERRENT_FAST_TRACK=auto
+export CAT_DETERRENT_CAM_LORES_WIDTH=320
+export CAT_DETERRENT_CAM_LORES_HEIGHT=240
+export CAT_DETERRENT_CAM_BUFFER_COUNT=2
+export CAT_DETERRENT_PREVIEW_FPS=12
+export CAT_DETERRENT_CAM_FPS=20
+python cat_track.py --preview-web
+```
+
+Camera Module 3 / global shutter can push higher `CAM_FPS`; fix exposure only if motion blur hurts tracking.
+
+### Detection hold (search gating)
+
+| Constant | Env | Default |
+|----------|-----|---------|
+| Hold last bbox | `CAT_DETERRENT_TRACK_HOLD_S` | auto: `(TRACK_DETECT_EVERY×4)/FPS + 0.75s` |
 | Drop after empty runs | `CAT_DETERRENT_TRACK_MISS_CYCLES` | 3 consecutive inference frames with no cat |
 
-While holding, the tracker keeps aiming at the **last** bbox (preview shows **HOLD**). Search only begins after the hold is cleared **and** `LOST_TARGET_S` elapses.
+While **HOLD** shows, search is gated after a miss. With fast track active, preview usually shows **FLOW** or **MOSSE** instead of a frozen box.
 
-If scans still pass over cats, increase `TRACK_HOLD_S` or `TRACK_MISS_CYCLES`, or lower `CAT_DETERRENT_DETECT_EVERY` so detections refresh more often.
+If scans still pass over cats, increase `TRACK_HOLD_S` or `TRACK_MISS_CYCLES`, or lower `CAT_DETERRENT_TRACK_DETECT_EVERY`.
 
 Start conservative on Pi 3: small `AIM_MAX_STEP`, moderate gains, then increase until tracking is stable without oscillation.
 
@@ -86,6 +118,9 @@ Start conservative on Pi 3: small `AIM_MAX_STEP`, moderate gains, then increase 
 
 - `control/config.py` — gains, deadband, invert flags
 - `control/aim_mapper.py` — normalized error → bounded pan/tilt step
+- `vision/async_camera.py` — threaded latest main + lores frames
+- `vision/bbox_fast_tracker.py` — optical flow / MOSSE between YOLO runs
+- `vision/bbox_scale.py` — map lores detections to main resolution
 - `control/detection_hold.py` — reuse last bbox across sparse / missed inference
 - `control/search_pattern.py` — pan sweep waypoints at multiple tilts
 - `control/closed_loop.py` — `ClosedLoopTracker` + search + `ServoController`

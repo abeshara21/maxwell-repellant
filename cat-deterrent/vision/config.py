@@ -28,8 +28,38 @@ CAMERA_WIDTH = int(os.environ.get("CAT_DETERRENT_CAM_WIDTH", "640"))
 CAMERA_HEIGHT = int(os.environ.get("CAT_DETERRENT_CAM_HEIGHT", "480"))
 CAMERA_FPS = int(os.environ.get("CAT_DETERRENT_CAM_FPS", "15"))
 
-# Run detector every N frames (Pi 3 CPU relief)
+CAMERA_LORES_WIDTH = int(os.environ.get("CAT_DETERRENT_CAM_LORES_WIDTH", "320"))
+CAMERA_LORES_HEIGHT = int(os.environ.get("CAT_DETERRENT_CAM_LORES_HEIGHT", "240"))
+CAMERA_BUFFER_COUNT = int(os.environ.get("CAT_DETERRENT_CAM_BUFFER_COUNT", "2"))
+_cam_exposure_raw = os.environ.get("CAT_DETERRENT_CAM_EXPOSURE_US", "").strip()
+CAMERA_EXPOSURE_US: int | None = int(_cam_exposure_raw) if _cam_exposure_raw else None
+
+# Run detector every N frames (Pi 3 CPU relief) — cat_watch
 DETECT_EVERY_N_FRAMES = int(os.environ.get("CAT_DETERRENT_DETECT_EVERY", "2"))
+
+
+def _default_track_detect_every() -> int:
+    raw = os.environ.get("CAT_DETERRENT_TRACK_DETECT_EVERY", "").strip()
+    if raw:
+        return max(1, int(raw))
+    try:
+        from hardware.platform import get_platform
+
+        return 5 if get_platform().is_prototype else 3
+    except Exception:
+        return 5
+
+
+TRACK_DETECT_EVERY_N_FRAMES = _default_track_detect_every()
+
+CONTROL_FPS = int(
+    os.environ.get("CAT_DETERRENT_CONTROL_FPS", str(min(CAMERA_FPS, 30)))
+)
+PREVIEW_FPS = int(os.environ.get("CAT_DETERRENT_PREVIEW_FPS", "12"))
+
+# auto | flow | mosse | off
+FAST_TRACK_MODE = os.environ.get("CAT_DETERRENT_FAST_TRACK", "auto").strip().lower()
+FAST_TRACK_FAIL_FRAMES = int(os.environ.get("CAT_DETERRENT_FAST_TRACK_FAIL_FRAMES", "5"))
 
 CLIP_MIN_SECONDS = float(os.environ.get("CAT_DETERRENT_CLIP_MIN_S", "2.0"))
 CLIP_MAX_SECONDS = float(os.environ.get("CAT_DETERRENT_CLIP_MAX_S", "120.0"))

@@ -31,14 +31,22 @@ from control.config import (
 from control.detection_hold import DetectionHold
 from hardware.platform import get_platform
 from hardware.servo_controller import ServoController
+from vision.async_camera import AsyncCameraStream
+from vision.bbox_fast_tracker import BboxFastTracker
+from vision.bbox_scale import scale_detection
 from vision.camera import CameraStream
 from vision.config import (
     CAMERA_FPS,
     CAMERA_HEIGHT,
+    CAMERA_LORES_HEIGHT,
+    CAMERA_LORES_WIDTH,
     CAMERA_WIDTH,
-    DETECT_EVERY_N_FRAMES,
+    CONTROL_FPS,
     DETECTION_CONFIDENCE,
     DETECTOR_BACKEND,
+    FAST_TRACK_MODE,
+    PREVIEW_FPS,
+    TRACK_DETECT_EVERY_N_FRAMES,
     YOLO_MODEL_NAME,
 )
 from vision.detector import CatDetector
@@ -57,6 +65,7 @@ def _draw_overlay(
     *,
     on_target: bool,
     hold_active: bool = False,
+    track_tag: str = "",
 ) -> None:
     h, w = frame.shape[:2]
     cx, cy = w // 2, h // 2
@@ -64,10 +73,11 @@ def _draw_overlay(
     cv2.line(frame, (cx, cy - 20), (cx, cy + 20), (200, 200, 0), 1)
     if on_target:
         cv2.circle(frame, (cx, cy), 14, (0, 255, 255), 2)
-    if hold_active:
+    tag = track_tag or ("HOLD" if hold_active else "")
+    if tag:
         cv2.putText(
             frame,
-            "HOLD",
+            tag,
             (8, h - 12),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.5,
@@ -116,6 +126,11 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help="Hold position when no cat (disable pan/tilt search sweep)",
     )
+    parser.add_argument(
+        "--sync-camera",
+        action="store_true",
+        help="Disable background capture thread (debug)",
+    )
     parser.add_argument("--conf", type=float, default=DETECTION_CONFIDENCE)
     parser.add_argument(
         "--detector",
@@ -134,6 +149,12 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         type=int,
         metavar="PORT",
     )
+    parser.add_argument(
+        "--preview-fps",
+        type=int,
+        default=PREVIEW_FPS,
+        help="MJPEG preview rate (control loop can run faster)",
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     return parser.parse_args(argv)
 
@@ -146,6 +167,63 @@ def _servo_mock(args: argparse.Namespace) -> bool | None:
     return None
 
 
+def _scale_lores_detections(
+    detections: list[Detection], *, lores_w: int, lores_h: int, main_w: int, main_h: int
+) -> list[Detection]:
+    return [
+        scale_detection(
+            d,
+            from_width=lores_w,
+            from_height=lores_h,
+            to_width=main_w,
+            to_height=main_h,
+        )
+        for d in detections
+    ]
+
+
+def _resolve_aim_detection(
+    *,
+    frame_bgr,
+    frame_w: int,
+    frame_h: int,
+    ran_inference: bool,
+    detector: CatDetector,
+    fast: BboxFastTracker,
+    read_detect_frame,
+    lores_w: int,
+    lores_h: int,
+) -> tuple[Detection | None, Detection | None, list[Detection]]:
+    """Returns (aim_detection, yolo_best_on_main, scaled_yolo_list_for_overlay)."""
+    yolo_best: Detection | None = None
+    overlay: list[Detection] = []
+
+    if ran_inference:
+        _, lores = read_detect_frame()
+        raw = detector.detect(lores)
+        overlay = _scale_lores_detections(
+            raw, lores_w=lores_w, lores_h=lores_h, main_w=frame_w, main_h=frame_h
+        )
+        yolo_best = pick_best_cat(overlay)
+        if yolo_best is not None and fast.enabled:
+            fast.init_from_detection(frame_bgr, yolo_best)
+            return yolo_best, yolo_best, overlay
+        if yolo_best is not None:
+            return yolo_best, yolo_best, overlay
+
+    if fast.enabled:
+        tracked = fast.update(frame_bgr, frame_width=frame_w, frame_height=frame_h)
+        if tracked is not None:
+            return tracked, yolo_best, overlay
+        if ran_inference:
+            fast.reset()
+        return None, yolo_best, overlay
+
+    if ran_inference:
+        return yolo_best, yolo_best, overlay
+    return None, None, overlay
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv or sys.argv[1:])
     _configure_logging(args.verbose)
@@ -154,10 +232,20 @@ def main(argv: list[str] | None = None) -> int:
     if platform.on_raspberry_pi:
         print(f"Board: {platform.board_model}  profile={platform.profile.value}")
 
+    control_fps = CONTROL_FPS
+    control_period = 1.0 / max(1, control_fps)
+    preview_period = 1.0 / max(1, args.preview_fps)
+
     print(
         f"aim: Kp pan={AIM_KP_PAN} tilt={AIM_KP_TILT} "
         f"max_step={AIM_MAX_STEP_DEG}° deadband={AIM_DEADBAND} "
         f"invert pan={PAN_AIM_INVERT} tilt={TILT_AIM_INVERT}"
+    )
+    print(
+        f"latency: detect every {TRACK_DETECT_EVERY_N_FRAMES} frame(s), "
+        f"lores {CAMERA_LORES_WIDTH}x{CAMERA_LORES_HEIGHT}, "
+        f"fast_track={FAST_TRACK_MODE}, control {control_fps} FPS, "
+        f"preview {args.preview_fps} FPS"
     )
     if not args.no_search:
         print(
@@ -171,13 +259,40 @@ def main(argv: list[str] | None = None) -> int:
     print("Tune servo limits in hardware/config.py; test mech with manual_control.py first.")
     print("Pump is disabled in v1 (future: fire when on_target). Ctrl+C to stop.")
 
-    camera = CameraStream(
+    base_cam = CameraStream(
         width=args.width,
         height=args.height,
         fps=args.fps,
         mock=args.mock,
         video_file=args.video_file,
+        dual_stream=True,
     )
+    camera: AsyncCameraStream | CameraStream = base_cam
+    if not args.sync_camera:
+        camera = AsyncCameraStream(base_cam)
+
+    def read_detect_frame() -> tuple[bool, object]:
+        if isinstance(camera, AsyncCameraStream):
+            return camera.read_detect_frame()
+        frame = camera.read()[1]
+        lores = cv2.resize(
+            frame,
+            (base_cam.lores_width, base_cam.lores_height),
+            interpolation=cv2.INTER_AREA,
+        )
+        return True, lores
+
+    def read_main() -> tuple[bool, object, float]:
+        if isinstance(camera, AsyncCameraStream):
+            return camera.read_latest()
+        ok, frame = camera.read()
+        return ok, frame, time.monotonic()
+
+    lores_w = base_cam.lores_width
+    lores_h = base_cam.lores_height
+    frame_w = base_cam.width
+    frame_h = base_cam.height
+
     detector = CatDetector(
         mock=args.mock,
         confidence=args.conf,
@@ -187,6 +302,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.mock:
         print(f"detector backend: {detector.backend}")
 
+    fast = BboxFastTracker()
     servos = ServoController(mock=_servo_mock(args))
     tracker = ClosedLoopTracker(
         servos,
@@ -217,53 +333,78 @@ def main(argv: list[str] | None = None) -> int:
         web_preview.start()
         print(f"Browser preview: http://<pi-ip>:{port}/")
 
+    for _ in range(100):
+        ok, _, _ = read_main()
+        if ok:
+            break
+        time.sleep(0.02)
+
     frame_index = 0
-    last_detections: list[Detection] = []
     det_hold = DetectionHold(hold_s=TRACK_HOLD_S, miss_cycles=TRACK_MISS_CYCLES)
     hold_active = False
+    last_preview_ts = 0.0
+    log_every = TRACK_DETECT_EVERY_N_FRAMES * 5
 
     try:
         while running:
-            ok, frame = camera.read()
+            loop_start = time.monotonic()
+            ok, frame, _frame_ts = read_main()
             if not ok:
-                time.sleep(0.05)
+                time.sleep(0.02)
                 continue
 
-            ran_inference = frame_index % DETECT_EVERY_N_FRAMES == 0
-            if ran_inference:
-                last_detections = detector.detect(frame)
+            ran_inference = frame_index % TRACK_DETECT_EVERY_N_FRAMES == 0
+            aim_raw, _yolo_best, yolo_overlay = _resolve_aim_detection(
+                frame_bgr=frame,
+                frame_w=frame_w,
+                frame_h=frame_h,
+                ran_inference=ran_inference,
+                detector=detector,
+                fast=fast,
+                read_detect_frame=read_detect_frame,
+                lores_w=lores_w,
+                lores_h=lores_h,
+            )
 
-            raw_best = pick_best_cat(last_detections)
             now = time.monotonic()
-            held = det_hold.resolve(raw_best, now=now, ran_inference=ran_inference)
+            held = det_hold.resolve(aim_raw, now=now, ran_inference=ran_inference)
             best = held.detection if held is not None else None
             hold_active = held is not None and not held.fresh
 
-            tracker.update(best, camera.width, camera.height)
+            tracker.update(best, frame_w, frame_h)
 
-            overlay_dets = last_detections
-            if hold_active and best is not None and raw_best is None:
+            if best is not None:
                 overlay_dets = [best]
+            else:
+                overlay_dets = yolo_overlay
 
-            if frame_index % (DETECT_EVERY_N_FRAMES * 5) == 0:
+            track_tag = ""
+            if fast.enabled and fast.last_source in ("flow", "mosse"):
+                track_tag = fast.last_source.upper()
+            elif hold_active:
+                track_tag = "HOLD"
+
+            if frame_index % log_every == 0:
                 if best is not None:
                     status = "LOCKED" if tracker.on_target else "tracking"
-                    if hold_active:
-                        status = f"{status} (hold)"
+                    suffix = f" [{track_tag}]" if track_tag else ""
                     print(
-                        f"{status} pan={servos.pan:.0f}° tilt={servos.tilt:.0f}° "
+                        f"{status}{suffix} pan={servos.pan:.0f}° tilt={servos.tilt:.0f}° "
                         f"conf={best.confidence:.2f}"
                     )
                 elif tracker.searching:
                     print(f"SEARCH pan={servos.pan:.0f}° tilt={servos.tilt:.0f}°")
 
-            if use_gui or web_preview is not None:
+            want_preview = use_gui or web_preview is not None
+            if want_preview and (now - last_preview_ts) >= preview_period:
+                last_preview_ts = now
                 vis = frame.copy()
                 _draw_overlay(
                     vis,
                     overlay_dets,
                     on_target=tracker.on_target,
                     hold_active=hold_active,
+                    track_tag=track_tag,
                 )
                 if web_preview is not None:
                     ok_jpg, buf = cv2.imencode(".jpg", vis, [cv2.IMWRITE_JPEG_QUALITY, 80])
@@ -275,10 +416,16 @@ def main(argv: list[str] | None = None) -> int:
                         running = False
 
             frame_index += 1
-            time.sleep(max(0.0, 1.0 / args.fps - 0.001))
+            elapsed = time.monotonic() - loop_start
+            sleep_s = control_period - elapsed
+            if sleep_s > 0:
+                time.sleep(sleep_s)
     finally:
         tracker.close()
-        camera.close()
+        if isinstance(camera, AsyncCameraStream):
+            camera.close()
+        else:
+            base_cam.close()
         if web_preview is not None:
             web_preview.stop()
         if use_gui:

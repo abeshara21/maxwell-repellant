@@ -156,6 +156,8 @@ python cat_watch.py --video-file sample.mp4 --data-dir data/clips
 
 Pan/tilt tracking from detections: see **[TRACKING.md](TRACKING.md)** and run `python cat_track.py`.
 
+`cat_watch` uses `CAT_DETERRENT_DETECT_EVERY` (default 2) for clip labeling. **`cat_track`** uses `CAT_DETERRENT_TRACK_DETECT_EVERY` (default 5 on Pi 3) plus fast optical-flow tracking between YOLO frames — see TRACKING.md for latency tuning.
+
 ## Next steps
 
 - Collect labeled clips (clawing vs normal).
