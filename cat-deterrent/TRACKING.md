@@ -1,6 +1,6 @@
 # Closed-loop tracking (Phase 3)
 
-Drive pan/tilt so the **best cat detection** moves toward the center of the frame. **No automatic pump** in v1 — use `manual_control.py` for water bursts.
+Drive pan/tilt so the **best cat detection** moves toward the center of the frame. Optional **auto splash** when the cat is locked in the aim deadband.
 
 ## Prerequisites
 
@@ -114,11 +114,34 @@ If scans still pass over cats, increase `TRACK_HOLD_S` or `TRACK_MISS_CYCLES`, o
 
 Start conservative on Pi 3: small `AIM_MAX_STEP`, moderate gains, then increase until tracking is stable without oscillation.
 
+## Auto pump (splash)
+
+**Off by default.** Test water with `manual_control.py` first.
+
+```bash
+python cat_track.py --preview-web --fire
+# log bursts without relay:
+python cat_track.py --mock --fire --dry-pump
+```
+
+| Constant | Env | Default |
+|----------|-----|---------|
+| Enable | `CAT_DETERRENT_PUMP_AUTO` or `--fire` | off |
+| Burst length | `PUMP_BURST_DURATION` in `hardware/config.py` | 0.5 s |
+| Cooldown between bursts | `CAT_DETERRENT_PUMP_COOLDOWN_S` | 4 s |
+| Locked time before first burst | `CAT_DETERRENT_PUMP_LOCK_S` | 0.35 s |
+| Min detection confidence | `CAT_DETERRENT_PUMP_MIN_CONF` | same as detector conf |
+| Require YOLO saw a cat this track | `CAT_DETERRENT_PUMP_REQUIRE_YOLO` | `true` (flow-only lock OK once YOLO hit) |
+
+Bursts only when **on target**, **not searching**, and cooldown elapsed. Preview shows **SPLASH** while the relay is on.
+
+To allow splash while tracking on optical flow only: `export CAT_DETERRENT_PUMP_REQUIRE_YOLO=0` (less safe).
+
 ## Safety
 
-- Stop with **Ctrl+C** — tracker closes servos cleanly.
+- Stop with **Ctrl+C** — pump and servos shut down cleanly.
 - Verify mechanical limits with `manual_control.py` before running closed-loop at speed.
-- Pump firing when centered is **not** implemented; future hook is `ClosedLoopTracker.on_target`.
+- Start with `--dry-pump` or dry lines before enabling `--fire` on a loaded pump.
 
 ## Module map
 
@@ -129,5 +152,6 @@ Start conservative on Pi 3: small `AIM_MAX_STEP`, moderate gains, then increase 
 - `vision/bbox_scale.py` — map lores detections to main resolution
 - `control/detection_hold.py` — reuse last bbox across sparse / missed inference
 - `control/search_pattern.py` — pan sweep waypoints at multiple tilts
+- `control/pump_gate.py` — non-blocking auto burst when locked on target
 - `control/closed_loop.py` — `ClosedLoopTracker` + search + `ServoController`
 - `cat_track.py` — camera + detector + tracker loop (mirrors `cat_watch.py`)

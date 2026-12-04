@@ -2,7 +2,7 @@
 
 **Project Goal**: Raspberry Pi-based system that detects a cat in a designated area and aims a water jet at it.
 
-**Current Phase**: Object detection (Phase 2) and **closed-loop aiming** (Phase 3, pan/tilt — no auto pump yet)  
+**Current Phase**: Object detection (Phase 2) and **closed-loop aiming** (Phase 3; optional auto pump via `cat_track.py --fire`)  
 **Also available**: Phase 1 manual hardware control (when servos/pump are wired)
 
 ---

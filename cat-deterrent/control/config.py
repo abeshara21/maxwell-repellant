@@ -64,3 +64,21 @@ SEARCH_DWELL_S = _float_env("CAT_DETERRENT_SEARCH_DWELL_S", SEARCH_INTERVAL_S)
 SEARCH_TILT_ANGLES = os.environ.get("CAT_DETERRENT_SEARCH_TILTS", "10, 20, 30, 40").strip()
 # spiral (center outward) | sweep (legacy min→max pan per tilt)
 SEARCH_PATTERN = os.environ.get("CAT_DETERRENT_SEARCH_PATTERN", "spiral").strip().lower()
+
+# Auto pump when cat is centered (off by default; enable with --fire or env)
+PUMP_AUTO_ENABLED = _bool_env("CAT_DETERRENT_PUMP_AUTO", False)
+PUMP_COOLDOWN_S = _float_env("CAT_DETERRENT_PUMP_COOLDOWN_S", 4.0)
+
+
+def _default_pump_min_conf() -> float:
+    try:
+        from vision.config import DETECTION_CONFIDENCE
+
+        return DETECTION_CONFIDENCE
+    except Exception:
+        return 0.45
+
+
+PUMP_MIN_CONFIDENCE = _float_env("CAT_DETERRENT_PUMP_MIN_CONF", _default_pump_min_conf())
+PUMP_ON_TARGET_HOLD_S = _float_env("CAT_DETERRENT_PUMP_LOCK_S", 0.35)
+PUMP_REQUIRE_TRUSTED = _bool_env("CAT_DETERRENT_PUMP_REQUIRE_YOLO", True)

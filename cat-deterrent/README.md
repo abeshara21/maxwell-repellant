@@ -62,4 +62,6 @@ Requires servos (or `--mock` / `--dry-servos` for dev). See **[TRACKING.md](TRAC
 
 ```bash
 python cat_track.py --preview-web
+# auto splash when centered (after bench testing):
+python cat_track.py --preview-web --fire
 ```

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 3: detect cat and close the loop on pan/tilt (no auto pump in v1)."""
+"""Phase 3: detect cat, close the loop on pan/tilt, optional auto pump when locked."""
 
 from __future__ import annotations
 
@@ -26,11 +26,19 @@ from control.config import (
     SEARCH_PAN_STEPS,
     SEARCH_TILT_LEVELS,
     TILT_AIM_INVERT,
+    PUMP_AUTO_ENABLED,
+    PUMP_COOLDOWN_S,
+    PUMP_MIN_CONFIDENCE,
+    PUMP_ON_TARGET_HOLD_S,
+    PUMP_REQUIRE_TRUSTED,
     TRACK_HOLD_S,
     TRACK_MISS_CYCLES,
 )
 from control.detection_hold import DetectionHold
+from control.pump_gate import AutoPumpGate
+from hardware.config import PUMP_BURST_DURATION
 from hardware.platform import get_platform
+from hardware.pump_controller import PumpController
 from hardware.servo_controller import ServoController
 from vision.async_camera import AsyncCameraStream
 from vision.bbox_fast_tracker import BboxFastTracker
@@ -67,6 +75,7 @@ def _draw_overlay(
     on_target: bool,
     hold_active: bool = False,
     track_tag: str = "",
+    splashing: bool = False,
 ) -> None:
     h, w = frame.shape[:2]
     cx, cy = w // 2, h // 2
@@ -74,7 +83,7 @@ def _draw_overlay(
     cv2.line(frame, (cx, cy - 20), (cx, cy + 20), (200, 200, 0), 1)
     if on_target:
         cv2.circle(frame, (cx, cy), 14, (0, 255, 255), 2)
-    tag = track_tag or ("HOLD" if hold_active else "")
+    tag = "SPLASH" if splashing else (track_tag or ("HOLD" if hold_active else ""))
     if tag:
         cv2.putText(
             frame,
@@ -113,7 +122,7 @@ def _opencv_gui_available() -> bool:
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Closed-loop cat tracking (pan/tilt); pump not used in v1"
+        description="Closed-loop cat tracking (pan/tilt) with optional auto pump"
     )
     parser.add_argument("--mock", action="store_true", help="Mock camera/detector/servos")
     parser.add_argument("--video-file", type=Path, help="Video file instead of live camera")
@@ -121,6 +130,16 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         "--dry-servos",
         action="store_true",
         help="Log pan/tilt commands without writing servos",
+    )
+    parser.add_argument(
+        "--fire",
+        action="store_true",
+        help="Enable auto pump when locked on target (or CAT_DETERRENT_PUMP_AUTO=1)",
+    )
+    parser.add_argument(
+        "--dry-pump",
+        action="store_true",
+        help="Log pump bursts without energizing relay",
     )
     parser.add_argument(
         "--no-search",
@@ -166,6 +185,14 @@ def _servo_mock(args: argparse.Namespace) -> bool | None:
     if os.environ.get("CAT_DETERRENT_MOCK_SERVOS", "").lower() in ("1", "true", "yes"):
         return True
     return None
+
+
+def _pump_mock(args: argparse.Namespace) -> bool | None:
+    if args.mock:
+        return True
+    if os.environ.get("CAT_DETERRENT_MOCK_PUMP", "").lower() in ("1", "true", "yes"):
+        return True
+    return _servo_mock(args)
 
 
 def _scale_lores_detections(
@@ -259,8 +286,18 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"track hold: {TRACK_HOLD_S:.2f}s, {TRACK_MISS_CYCLES} empty inference cycle(s) to drop"
     )
+    pump_auto = args.fire or PUMP_AUTO_ENABLED
+    if pump_auto:
+        print(
+            f"pump: auto ON burst={PUMP_BURST_DURATION}s cooldown={PUMP_COOLDOWN_S}s "
+            f"lock_hold={PUMP_ON_TARGET_HOLD_S}s min_conf={PUMP_MIN_CONFIDENCE} "
+            f"require_yolo={PUMP_REQUIRE_TRUSTED}"
+            + (" (dry-pump)" if args.dry_pump else "")
+        )
+    else:
+        print("pump: off (use --fire or CAT_DETERRENT_PUMP_AUTO=1; test with manual_control.py)")
     print("Tune servo limits in hardware/config.py; test mech with manual_control.py first.")
-    print("Pump is disabled in v1 (future: fire when on_target). Ctrl+C to stop.")
+    print("Ctrl+C to stop.")
 
     base_cam = CameraStream(
         width=args.width,
@@ -312,6 +349,19 @@ def main(argv: list[str] | None = None) -> int:
         dry_run=args.dry_servos,
         search_enabled=False if args.no_search else None,
     )
+    pump_gate: AutoPumpGate | None = None
+    if pump_auto:
+        pump = PumpController(mock=_pump_mock(args))
+        pump_gate = AutoPumpGate(
+            pump,
+            enabled=True,
+            burst_s=PUMP_BURST_DURATION,
+            cooldown_s=PUMP_COOLDOWN_S,
+            min_confidence=PUMP_MIN_CONFIDENCE,
+            require_trusted=PUMP_REQUIRE_TRUSTED,
+            on_target_hold_s=PUMP_ON_TARGET_HOLD_S,
+            dry_run=args.dry_pump,
+        )
     print(f"pan={servos.pan:.0f}° tilt={servos.tilt:.0f}°")
 
     running = True
@@ -345,6 +395,7 @@ def main(argv: list[str] | None = None) -> int:
     frame_index = 0
     det_hold = DetectionHold(hold_s=TRACK_HOLD_S, miss_cycles=TRACK_MISS_CYCLES)
     hold_active = False
+    yolo_confirmed_cat = False
     last_preview_ts = 0.0
     log_every = TRACK_DETECT_EVERY_N_FRAMES * 5
 
@@ -357,7 +408,7 @@ def main(argv: list[str] | None = None) -> int:
                 continue
 
             ran_inference = frame_index % TRACK_DETECT_EVERY_N_FRAMES == 0
-            aim_raw, _yolo_best, yolo_overlay = _resolve_aim_detection(
+            aim_raw, yolo_best, yolo_overlay = _resolve_aim_detection(
                 frame_bgr=frame,
                 frame_w=frame_w,
                 frame_h=frame_h,
@@ -370,10 +421,16 @@ def main(argv: list[str] | None = None) -> int:
             )
 
             now = time.monotonic()
+            if ran_inference and yolo_best is not None:
+                yolo_confirmed_cat = True
+            if aim_raw is None:
+                yolo_confirmed_cat = False
+
             aim_trusted = aim_raw is not None and (
                 (fast.enabled and fast.last_source == "yolo")
                 or (not fast.enabled and ran_inference)
             )
+            pump_trusted = (not PUMP_REQUIRE_TRUSTED) or yolo_confirmed_cat
             held = det_hold.resolve(
                 aim_raw,
                 now=now,
@@ -384,6 +441,16 @@ def main(argv: list[str] | None = None) -> int:
             hold_active = held is not None and not held.fresh
 
             tracker.update(best, frame_w, frame_h)
+
+            if pump_gate is not None:
+                pump_gate.tick(
+                    now,
+                    on_target=tracker.on_target,
+                    has_cat=best is not None,
+                    searching=tracker.searching,
+                    trusted=pump_trusted,
+                    confidence=best.confidence if best is not None else 0.0,
+                )
 
             if best is not None:
                 overlay_dets = [best]
@@ -399,6 +466,8 @@ def main(argv: list[str] | None = None) -> int:
             if frame_index % log_every == 0:
                 if best is not None:
                     status = "LOCKED" if tracker.on_target else "tracking"
+                    if pump_gate is not None and pump_gate.splashing:
+                        status = "SPLASH"
                     suffix = f" [{track_tag}]" if track_tag else ""
                     print(
                         f"{status}{suffix} pan={servos.pan:.0f}° tilt={servos.tilt:.0f}° "
@@ -417,6 +486,7 @@ def main(argv: list[str] | None = None) -> int:
                     on_target=tracker.on_target,
                     hold_active=hold_active,
                     track_tag=track_tag,
+                    splashing=pump_gate is not None and pump_gate.splashing,
                 )
                 if web_preview is not None:
                     ok_jpg, buf = cv2.imencode(".jpg", vis, [cv2.IMWRITE_JPEG_QUALITY, 80])
@@ -433,6 +503,8 @@ def main(argv: list[str] | None = None) -> int:
             if sleep_s > 0:
                 time.sleep(sleep_s)
     finally:
+        if pump_gate is not None:
+            pump_gate.close()
         tracker.close()
         if isinstance(camera, AsyncCameraStream):
             camera.close()
