@@ -62,3 +62,5 @@ SEARCH_ARRIVE_DEG = _float_env("CAT_DETERRENT_SEARCH_ARRIVE_DEG", 2.0)
 SEARCH_DWELL_S = _float_env("CAT_DETERRENT_SEARCH_DWELL_S", SEARCH_INTERVAL_S)
 # Override tilt list, e.g. "40,90,140" — else levels are spread between TILT_MIN/MAX
 SEARCH_TILT_ANGLES = os.environ.get("CAT_DETERRENT_SEARCH_TILTS", "10, 20, 30, 40").strip()
+# spiral (center outward) | sweep (legacy min→max pan per tilt)
+SEARCH_PATTERN = os.environ.get("CAT_DETERRENT_SEARCH_PATTERN", "spiral").strip().lower()

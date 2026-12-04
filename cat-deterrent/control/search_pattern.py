@@ -1,8 +1,9 @@
-"""Pan sweep at multiple tilt angles when no target is visible."""
+"""Pan/tilt search patterns when no target is visible."""
 
 from __future__ import annotations
 
 import logging
+import math
 
 from hardware.config import PAN_MAX, PAN_MIN
 
@@ -48,6 +49,104 @@ def build_search_waypoints(
         for pan in pans:
             waypoints.append((pan, tilt))
     return waypoints
+
+
+def _pan_positions_from_center(
+    pan_min: float,
+    pan_max: float,
+    pan_steps: int,
+) -> list[float]:
+    """Pan angles: center, then ±1 step, ±2 steps, … within limits."""
+    cx = (pan_min + pan_max) / 2.0
+    half = (pan_max - pan_min) / 2.0
+    if pan_steps <= 1 or half <= 0:
+        return [cx]
+    step = half / (pan_steps - 1)
+    positions = [cx]
+    for ring in range(1, pan_steps):
+        for off in (ring * step, -ring * step):
+            positions.append(max(pan_min, min(pan_max, cx + off)))
+    return positions
+
+
+def build_spiral_waypoints(
+    tilt_angles: list[float],
+    pan_steps: int,
+    *,
+    pan_min: float = PAN_MIN,
+    pan_max: float = PAN_MAX,
+    tilt_min: float,
+    tilt_max: float,
+) -> list[tuple[float, float]]:
+    """Start at pan/tilt center, then visit poses in expanding spiral order."""
+    cx = (pan_min + pan_max) / 2.0
+    cy = (tilt_min + tilt_max) / 2.0
+    half_p = max((pan_max - pan_min) / 2.0, 1e-6)
+    half_t = max((tilt_max - tilt_min) / 2.0, 1e-6)
+
+    pans = _pan_positions_from_center(pan_min, pan_max, pan_steps)
+    tilts = {max(tilt_min, min(tilt_max, t)) for t in tilt_angles}
+    tilts.add(cy)
+
+    candidates: list[tuple[float, float]] = [(p, t) for t in tilts for p in pans]
+
+    def _spiral_order(pt: tuple[float, float]) -> tuple[float, float]:
+        pan, tilt = pt
+        radius = math.hypot((pan - cx) / half_p, (tilt - cy) / half_t)
+        angle = math.atan2(tilt - cy, pan - cx)
+        return (radius, angle)
+
+    candidates.sort(key=_spiral_order)
+
+    waypoints: list[tuple[float, float]] = []
+    seen: set[tuple[float, float]] = set()
+    for pan, tilt in candidates:
+        key = (round(pan, 1), round(tilt, 1))
+        if key in seen:
+            continue
+        seen.add(key)
+        waypoints.append((pan, tilt))
+
+    if not waypoints:
+        return [(cx, cy)]
+
+    p0, t0 = waypoints[0]
+    if abs(p0 - cx) > 0.5 or abs(t0 - cy) > 0.5:
+        center_key = (round(cx, 1), round(cy, 1))
+        if center_key not in seen:
+            waypoints.insert(0, (cx, cy))
+        else:
+            for idx, (p, t) in enumerate(waypoints):
+                if abs(p - cx) < 0.5 and abs(t - cy) < 0.5:
+                    if idx != 0:
+                        waypoints.insert(0, waypoints.pop(idx))
+                    break
+
+    return waypoints
+
+
+def build_search_waypoints_for_pattern(
+    pattern: str,
+    tilt_angles: list[float],
+    pan_steps: int,
+    *,
+    pan_min: float = PAN_MIN,
+    pan_max: float = PAN_MAX,
+    tilt_min: float,
+    tilt_max: float,
+) -> list[tuple[float, float]]:
+    if pattern.strip().lower() == "sweep":
+        return build_search_waypoints(
+            tilt_angles, pan_steps, pan_min=pan_min, pan_max=pan_max
+        )
+    return build_spiral_waypoints(
+        tilt_angles,
+        pan_steps,
+        pan_min=pan_min,
+        pan_max=pan_max,
+        tilt_min=tilt_min,
+        tilt_max=tilt_max,
+    )
 
 
 def slew_toward(

@@ -13,16 +13,17 @@ from control.config import (
     SEARCH_ENABLED,
     SEARCH_MAX_STEP_DEG,
     SEARCH_PAN_STEPS,
+    SEARCH_PATTERN,
     SEARCH_TILT_ANGLES,
     SEARCH_TILT_LEVELS,
 )
 from control.search_pattern import (
     PanTiltSearch,
-    build_search_waypoints,
+    build_search_waypoints_for_pattern,
     parse_tilt_angles,
     slew_toward,
 )
-from hardware.config import TILT_MAX, TILT_MIN
+from hardware.config import PAN_MAX, PAN_MIN, TILT_MAX, TILT_MIN
 from hardware.servo_controller import ServoController
 from vision.types import Detection
 
@@ -56,16 +57,26 @@ class ClosedLoopTracker:
                 tilt_min=TILT_MIN,
                 tilt_max=TILT_MAX,
             )
-            waypoints = build_search_waypoints(tilts, SEARCH_PAN_STEPS)
+            waypoints = build_search_waypoints_for_pattern(
+                SEARCH_PATTERN,
+                tilts,
+                SEARCH_PAN_STEPS,
+                pan_min=PAN_MIN,
+                pan_max=PAN_MAX,
+                tilt_min=TILT_MIN,
+                tilt_max=TILT_MAX,
+            )
             self._search = PanTiltSearch(waypoints, dwell_s=SEARCH_DWELL_S)
             logger.info(
-                "search enabled: %d waypoints slew %.1f°/frame dwell=%.1fs "
-                "(tilts=%s pan_steps=%d)",
+                "search %s: %d waypoints slew %.1f°/frame dwell=%.1fs "
+                "(tilts=%s pan_steps=%d first=%s)",
+                SEARCH_PATTERN,
                 len(waypoints),
                 SEARCH_MAX_STEP_DEG,
                 SEARCH_DWELL_S,
                 [round(t) for t in tilts],
                 SEARCH_PAN_STEPS,
+                waypoints[0] if waypoints else None,
             )
 
     @property

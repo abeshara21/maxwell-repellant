@@ -57,7 +57,8 @@ When nothing is detected, the rig **scans pan** at several **tilt** heights, adv
 | Arrive tolerance | `CAT_DETERRENT_SEARCH_ARRIVE_DEG` | 2° |
 | Dwell at each waypoint | `CAT_DETERRENT_SEARCH_DWELL_S` | same as `SEARCH_INTERVAL_S` (1 s) |
 | Legacy dwell alias | `CAT_DETERRENT_SEARCH_INTERVAL_S` | 1 s |
-| Pan positions per tilt | `CAT_DETERRENT_SEARCH_PAN_STEPS` | 5 (min→max) |
+| Pan rings from center | `CAT_DETERRENT_SEARCH_PAN_STEPS` | 5 (center, then ±steps outward) |
+| Pattern | `CAT_DETERRENT_SEARCH_PATTERN` | `spiral` (`sweep` = legacy edge scan) |
 | Tilt levels | `CAT_DETERRENT_SEARCH_TILT_LEVELS` | 3 (evenly between `TILT_MIN`/`TILT_MAX`) |
 | Tilt list override | `CAT_DETERRENT_SEARCH_TILTS` | *(empty)* — e.g. `45,90,135` |
 | Pause after last cat | `CAT_DETERRENT_LOST_TARGET_S` | 3 s |
