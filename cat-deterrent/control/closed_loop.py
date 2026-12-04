@@ -8,13 +8,20 @@ import time
 from control.aim_mapper import AimError, error_from_detection, proportional_step
 from control.config import (
     LOST_TARGET_S,
+    SEARCH_ARRIVE_DEG,
+    SEARCH_DWELL_S,
     SEARCH_ENABLED,
-    SEARCH_INTERVAL_S,
+    SEARCH_MAX_STEP_DEG,
     SEARCH_PAN_STEPS,
     SEARCH_TILT_ANGLES,
     SEARCH_TILT_LEVELS,
 )
-from control.search_pattern import PanTiltSearch, build_search_waypoints, parse_tilt_angles
+from control.search_pattern import (
+    PanTiltSearch,
+    build_search_waypoints,
+    parse_tilt_angles,
+    slew_toward,
+)
 from hardware.config import TILT_MAX, TILT_MIN
 from hardware.servo_controller import ServoController
 from vision.types import Detection
@@ -50,11 +57,13 @@ class ClosedLoopTracker:
                 tilt_max=TILT_MAX,
             )
             waypoints = build_search_waypoints(tilts, SEARCH_PAN_STEPS)
-            self._search = PanTiltSearch(waypoints, SEARCH_INTERVAL_S)
+            self._search = PanTiltSearch(waypoints, dwell_s=SEARCH_DWELL_S)
             logger.info(
-                "search enabled: %d waypoints every %.1fs (tilts=%s pan_steps=%d)",
+                "search enabled: %d waypoints slew %.1f°/frame dwell=%.1fs "
+                "(tilts=%s pan_steps=%d)",
                 len(waypoints),
-                SEARCH_INTERVAL_S,
+                SEARCH_MAX_STEP_DEG,
+                SEARCH_DWELL_S,
                 [round(t) for t in tilts],
                 SEARCH_PAN_STEPS,
             )
@@ -95,11 +104,21 @@ class ClosedLoopTracker:
             return
 
         self._searching = True
-        step = self._search.maybe_step(now)
-        if step is None:
-            return
-        pan, tilt = step
+        tgt_pan, tgt_tilt = self._search.target()
+        pan, tilt = slew_toward(
+            self._servos.pan,
+            self._servos.tilt,
+            tgt_pan,
+            tgt_tilt,
+            SEARCH_MAX_STEP_DEG,
+        )
         self._apply_pose(pan, tilt, log_prefix="search")
+        self._search.notify_after_motion(
+            now,
+            self._servos.pan,
+            self._servos.tilt,
+            arrive_deg=SEARCH_ARRIVE_DEG,
+        )
 
     def update(
         self,

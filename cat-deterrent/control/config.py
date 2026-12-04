@@ -20,11 +20,11 @@ def _bool_env(key: str, default: bool) -> bool:
 
 
 # Proportional gain: degrees of servo travel per unit normalized error (ex in [-0.5, 0.5])
-AIM_KP_PAN = _float_env("CAT_DETERRENT_AIM_KP_PAN", 40.0)
-AIM_KP_TILT = _float_env("CAT_DETERRENT_AIM_KP_TILT", 40.0)
+AIM_KP_PAN = _float_env("CAT_DETERRENT_AIM_KP_PAN", 20.0)
+AIM_KP_TILT = _float_env("CAT_DETERRENT_AIM_KP_TILT", 20.0)
 
-AIM_MAX_STEP_DEG = _float_env("CAT_DETERRENT_AIM_MAX_STEP", 4.0)
-AIM_DEADBAND = _float_env("CAT_DETERRENT_AIM_DEADBAND", 0.10)
+AIM_MAX_STEP_DEG = _float_env("CAT_DETERRENT_AIM_MAX_STEP", 2.0)
+AIM_DEADBAND = _float_env("CAT_DETERRENT_AIM_DEADBAND", 0.15)
 
 # Match mechanical mounting (manual_control pan left/right were swapped on rig)
 PAN_AIM_INVERT = _bool_env("CAT_DETERRENT_PAN_AIM_INVERT", True)
@@ -42,7 +42,7 @@ def _default_track_hold_s() -> float:
 
 
 # After last trusted target (incl. held bbox), wait before search sweep
-LOST_TARGET_S = _float_env("CAT_DETERRENT_LOST_TARGET_S", 3.0)
+LOST_TARGET_S = _float_env("CAT_DETERRENT_LOST_TARGET_S", 1.0)
 
 # Reuse last bbox when inference skipped or briefly empty (default scales with DETECT_EVERY)
 TRACK_HOLD_S = _float_env("CAT_DETERRENT_TRACK_HOLD_S", _default_track_hold_s())
@@ -51,8 +51,14 @@ TRACK_HOLD_S = _float_env("CAT_DETERRENT_TRACK_HOLD_S", _default_track_hold_s())
 TRACK_MISS_CYCLES = int(_float_env("CAT_DETERRENT_TRACK_MISS_CYCLES", 3))
 
 SEARCH_ENABLED = _bool_env("CAT_DETERRENT_SEARCH_ENABLED", True)
-SEARCH_INTERVAL_S = _float_env("CAT_DETERRENT_SEARCH_INTERVAL_S", 2.0)
+SEARCH_INTERVAL_S = _float_env("CAT_DETERRENT_SEARCH_INTERVAL_S", 1.0)
 SEARCH_PAN_STEPS = int(_float_env("CAT_DETERRENT_SEARCH_PAN_STEPS", 5))
 SEARCH_TILT_LEVELS = int(_float_env("CAT_DETERRENT_SEARCH_TILT_LEVELS", 3))
+# Max pan/tilt degrees moved per control frame while slewing toward a search waypoint
+SEARCH_MAX_STEP_DEG = _float_env("CAT_DETERRENT_SEARCH_MAX_STEP", 4.0)
+# Advance to next waypoint when within this many degrees of the current target
+SEARCH_ARRIVE_DEG = _float_env("CAT_DETERRENT_SEARCH_ARRIVE_DEG", 2.0)
+# Pause at each waypoint before moving to the next (seconds)
+SEARCH_DWELL_S = _float_env("CAT_DETERRENT_SEARCH_DWELL_S", SEARCH_INTERVAL_S)
 # Override tilt list, e.g. "40,90,140" — else levels are spread between TILT_MIN/MAX
-SEARCH_TILT_ANGLES = os.environ.get("CAT_DETERRENT_SEARCH_TILTS", "").strip()
+SEARCH_TILT_ANGLES = os.environ.get("CAT_DETERRENT_SEARCH_TILTS", "10, 20, 30, 40").strip()

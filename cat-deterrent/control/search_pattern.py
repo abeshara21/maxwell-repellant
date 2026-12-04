@@ -50,14 +50,38 @@ def build_search_waypoints(
     return waypoints
 
 
-class PanTiltSearch:
-    """Advance one (pan, tilt) pose every interval while idle."""
+def slew_toward(
+    pan: float,
+    tilt: float,
+    target_pan: float,
+    target_tilt: float,
+    max_step_deg: float,
+) -> tuple[float, float]:
+    """Move pan/tilt toward target by at most max_step_deg per axis per update."""
 
-    def __init__(self, waypoints: list[tuple[float, float]], interval_s: float) -> None:
+    def _axis(cur: float, tgt: float) -> float:
+        delta = tgt - cur
+        step = max(0.0, max_step_deg)
+        if abs(delta) <= step:
+            return tgt
+        return cur + step if delta > 0 else cur - step
+
+    return _axis(pan, target_pan), _axis(tilt, target_tilt)
+
+
+class PanTiltSearch:
+    """Slew through pan/tilt waypoints; advance after dwelling at each pose."""
+
+    def __init__(
+        self,
+        waypoints: list[tuple[float, float]],
+        *,
+        dwell_s: float,
+    ) -> None:
         self._waypoints = waypoints
-        self._interval_s = max(0.05, interval_s)
+        self._dwell_s = max(0.0, dwell_s)
         self._index = 0
-        self._last_step_time: float | None = None
+        self._arrived_at: float | None = None
 
     @property
     def waypoint_count(self) -> int:
@@ -65,30 +89,45 @@ class PanTiltSearch:
 
     def reset(self) -> None:
         self._index = 0
-        self._last_step_time = None
+        self._arrived_at = None
 
-    def maybe_step(self, now: float) -> tuple[float, float] | None:
+    def target(self) -> tuple[float, float]:
         if not self._waypoints:
-            return None
+            return 0.0, 0.0
+        return self._waypoints[self._index]
 
-        if self._last_step_time is None:
-            self._last_step_time = now
-            pan, tilt = self._waypoints[0]
-            logger.debug("search start pan=%.0f tilt=%.0f", pan, tilt)
-            return pan, tilt
+    def notify_after_motion(
+        self,
+        now: float,
+        pan: float,
+        tilt: float,
+        *,
+        arrive_deg: float,
+    ) -> None:
+        if not self._waypoints:
+            return
 
-        elapsed = now - self._last_step_time
-        if elapsed < self._interval_s:
-            return None
+        tgt_pan, tgt_tilt = self.target()
+        tol = max(0.5, arrive_deg)
+        if abs(pan - tgt_pan) > tol or abs(tilt - tgt_tilt) > tol:
+            self._arrived_at = None
+            return
+
+        if self._arrived_at is None:
+            self._arrived_at = now
+            logger.debug("search arrived pan=%.0f tilt=%.0f", pan, tilt)
+            return
+
+        if now - self._arrived_at < self._dwell_s:
+            return
 
         self._index = (self._index + 1) % len(self._waypoints)
-        self._last_step_time = now
-        pan, tilt = self._waypoints[self._index]
+        self._arrived_at = None
+        n_pan, n_tilt = self.target()
         logger.info(
-            "search step %d/%d pan=%.0f° tilt=%.0f°",
+            "search waypoint %d/%d → pan=%.0f° tilt=%.0f°",
             self._index + 1,
             len(self._waypoints),
-            pan,
-            tilt,
+            n_pan,
+            n_tilt,
         )
-        return pan, tilt

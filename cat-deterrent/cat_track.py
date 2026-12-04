@@ -21,7 +21,8 @@ from control.config import (
     AIM_MAX_STEP_DEG,
     LOST_TARGET_S,
     PAN_AIM_INVERT,
-    SEARCH_INTERVAL_S,
+    SEARCH_DWELL_S,
+    SEARCH_MAX_STEP_DEG,
     SEARCH_PAN_STEPS,
     SEARCH_TILT_LEVELS,
     TILT_AIM_INVERT,
@@ -251,7 +252,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     if not args.no_search:
         print(
-            f"search: every {SEARCH_INTERVAL_S}s, "
+            f"search: slew {SEARCH_MAX_STEP_DEG}°/frame, dwell {SEARCH_DWELL_S}s, "
             f"{SEARCH_TILT_LEVELS} tilt level(s), {SEARCH_PAN_STEPS} pan step(s); "
             f"pause {LOST_TARGET_S}s after last cat"
         )

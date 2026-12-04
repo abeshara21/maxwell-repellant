@@ -53,13 +53,18 @@ When nothing is detected, the rig **scans pan** at several **tilt** heights, adv
 | Constant | Env | Default |
 |----------|-----|---------|
 | Search on | `CAT_DETERRENT_SEARCH_ENABLED` | `true` |
-| Step interval | `CAT_DETERRENT_SEARCH_INTERVAL_S` | 2 s |
+| Slew per control frame | `CAT_DETERRENT_SEARCH_MAX_STEP` | 4° |
+| Arrive tolerance | `CAT_DETERRENT_SEARCH_ARRIVE_DEG` | 2° |
+| Dwell at each waypoint | `CAT_DETERRENT_SEARCH_DWELL_S` | same as `SEARCH_INTERVAL_S` (1 s) |
+| Legacy dwell alias | `CAT_DETERRENT_SEARCH_INTERVAL_S` | 1 s |
 | Pan positions per tilt | `CAT_DETERRENT_SEARCH_PAN_STEPS` | 5 (min→max) |
 | Tilt levels | `CAT_DETERRENT_SEARCH_TILT_LEVELS` | 3 (evenly between `TILT_MIN`/`TILT_MAX`) |
 | Tilt list override | `CAT_DETERRENT_SEARCH_TILTS` | *(empty)* — e.g. `45,90,135` |
 | Pause after last cat | `CAT_DETERRENT_LOST_TARGET_S` | 3 s |
 
 Disable search: `python cat_track.py --no-search` or `CAT_DETERRENT_SEARCH_ENABLED=0`.
+
+Search **slews** toward each waypoint (like tracking step limits), instead of jumping. Smoother motion: lower `SEARCH_MAX_STEP` (e.g. 2–3°) and/or raise `CONTROL_FPS`; shorter `SEARCH_DWELL_S` (e.g. 0.2) spends less time parked at each pose.
 
 ### Detection hold (avoid search “skipping over” the cat)
 
