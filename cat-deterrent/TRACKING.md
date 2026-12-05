@@ -35,7 +35,9 @@ Servo angles stay mocked; `--dry-servos` prints pan/tilt commands that would be 
 
 ## Tuning
 
-Defaults live in `control/config.py` (override with env vars):
+**Primary:** edit **[`cat_deterrent.ini`](cat_deterrent.ini)** (see [CONFIG.md](CONFIG.md)). Env vars and CLI flags still override the file.
+
+Legacy reference — env names loaded from the INI:
 
 | Constant | Env | Default |
 |----------|-----|---------|
@@ -58,7 +60,8 @@ When nothing is detected, the rig **scans pan** at several **tilt** heights, adv
 | Dwell at each waypoint | `CAT_DETERRENT_SEARCH_DWELL_S` | same as `SEARCH_INTERVAL_S` (1 s) |
 | Legacy dwell alias | `CAT_DETERRENT_SEARCH_INTERVAL_S` | 1 s |
 | Pan rings from center | `CAT_DETERRENT_SEARCH_PAN_STEPS` | 5 (center, then ±steps outward) |
-| Pattern | `CAT_DETERRENT_SEARCH_PATTERN` | `spiral` (`sweep` = legacy edge scan) |
+| Pattern | `CAT_DETERRENT_SEARCH_PATTERN` | `square` (`spiral`, `sweep` legacy) |
+| First square half-width (°) | `CAT_DETERRENT_SEARCH_SQUARE_HALF` | 0 = auto |
 | Tilt levels | `CAT_DETERRENT_SEARCH_TILT_LEVELS` | 3 (evenly between `TILT_MIN`/`TILT_MAX`) |
 | Tilt list override | `CAT_DETERRENT_SEARCH_TILTS` | *(empty)* — e.g. `45,90,135` |
 | Pause after last cat | `CAT_DETERRENT_LOST_TARGET_S` | 3 s |

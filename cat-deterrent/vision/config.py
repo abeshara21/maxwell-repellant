@@ -5,6 +5,10 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from config.bootstrap import ensure_loaded
+
+ensure_loaded()
+
 # COCO class id for "cat" in YOLO pretrained models
 COCO_CAT_CLASS_ID = 15
 # MobileNet-SSD (VOC) class index for "cat"

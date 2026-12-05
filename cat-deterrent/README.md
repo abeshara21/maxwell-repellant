@@ -56,6 +56,10 @@ No servos required. See **[VISION.md](VISION.md)**.
 python cat_watch.py
 ```
 
+## Configuration
+
+Tune the rig in **[`cat_deterrent.ini`](cat_deterrent.ini)** (documented INI). See **[CONFIG.md](CONFIG.md)**.
+
 ## Phase 3 — Closed-loop tracking
 
 Requires servos (or `--mock` / `--dry-servos` for dev). See **[TRACKING.md](TRACKING.md)**.

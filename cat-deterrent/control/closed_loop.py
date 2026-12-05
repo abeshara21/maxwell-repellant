@@ -14,6 +14,7 @@ from control.config import (
     SEARCH_MAX_STEP_DEG,
     SEARCH_PAN_STEPS,
     SEARCH_PATTERN,
+    SEARCH_SQUARE_FIRST_HALF,
     SEARCH_TILT_ANGLES,
     SEARCH_TILT_LEVELS,
 )
@@ -65,6 +66,7 @@ class ClosedLoopTracker:
                 pan_max=PAN_MAX,
                 tilt_min=TILT_MIN,
                 tilt_max=TILT_MAX,
+                square_first_half_deg=SEARCH_SQUARE_FIRST_HALF,
             )
             self._search = PanTiltSearch(waypoints, dwell_s=SEARCH_DWELL_S)
             logger.info(

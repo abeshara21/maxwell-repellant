@@ -125,6 +125,129 @@ def build_spiral_waypoints(
     return waypoints
 
 
+def _clamp_pose(
+    pan: float,
+    tilt: float,
+    *,
+    pan_min: float,
+    pan_max: float,
+    tilt_min: float,
+    tilt_max: float,
+) -> tuple[float, float]:
+    return (
+        max(pan_min, min(pan_max, pan)),
+        max(tilt_min, min(tilt_max, tilt)),
+    )
+
+
+def _waypoint_key(pan: float, tilt: float) -> tuple[float, float]:
+    return (round(pan, 1), round(tilt, 1))
+
+
+def _append_pose(
+    waypoints: list[tuple[float, float]],
+    seen: set[tuple[float, float]],
+    pan: float,
+    tilt: float,
+) -> None:
+    key = _waypoint_key(pan, tilt)
+    if key in seen:
+        return
+    seen.add(key)
+    waypoints.append((pan, tilt))
+
+
+def _square_corners(
+    cx: float,
+    cy: float,
+    half: float,
+    *,
+    pan_min: float,
+    pan_max: float,
+    tilt_min: float,
+    tilt_max: float,
+) -> list[tuple[float, float]]:
+    """Four corners of an axis-aligned square, clockwise from upper-left (pan-, tilt-)."""
+    raw = [
+        (cx - half, cy - half),
+        (cx + half, cy - half),
+        (cx + half, cy + half),
+        (cx - half, cy + half),
+    ]
+    return [
+        _clamp_pose(p, t, pan_min=pan_min, pan_max=pan_max, tilt_min=tilt_min, tilt_max=tilt_max)
+        for p, t in raw
+    ]
+
+
+def build_concentric_square_waypoints(
+    pan_steps: int,
+    *,
+    pan_min: float = PAN_MIN,
+    pan_max: float = PAN_MAX,
+    tilt_min: float,
+    tilt_max: float,
+    first_half_deg: float = 0.0,
+    return_to_center: bool = True,
+) -> list[tuple[float, float]]:
+    """
+    Center → corners of expanding squares → reverse path back inward.
+
+    ``pan_steps`` is the number of square rings (excluding the center pose).
+    """
+    cx = (pan_min + pan_max) / 2.0
+    cy = (tilt_min + tilt_max) / 2.0
+    max_half = min(cx - pan_min, pan_max - cx, cy - tilt_min, tilt_max - cy)
+    if max_half <= 0:
+        return [(cx, cy)]
+
+    rings = max(1, pan_steps)
+    if first_half_deg > 0:
+        first_half = min(first_half_deg, max_half)
+    else:
+        first_half = max(2.0, max_half / max(rings + 1, 2))
+
+    if rings == 1:
+        half_sizes = [first_half]
+    else:
+        half_sizes = [
+            first_half + i * (max_half - first_half) / (rings - 1) for i in range(rings)
+        ]
+
+    outbound: list[tuple[float, float]] = []
+    seen: set[tuple[float, float]] = set()
+    _append_pose(outbound, seen, cx, cy)
+
+    prev_corners: list[tuple[float, float]] | None = None
+    for half in half_sizes:
+        corners = _square_corners(
+            cx,
+            cy,
+            half,
+            pan_min=pan_min,
+            pan_max=pan_max,
+            tilt_min=tilt_min,
+            tilt_max=tilt_max,
+        )
+        if prev_corners is not None and all(
+            _waypoint_key(a[0], a[1]) == _waypoint_key(b[0], b[1])
+            for a, b in zip(prev_corners, corners, strict=True)
+        ):
+            break
+        prev_corners = corners
+        for pan, tilt in corners:
+            _append_pose(outbound, seen, pan, tilt)
+        if half >= max_half - 0.5:
+            break
+
+    if not return_to_center or len(outbound) < 2:
+        return outbound
+
+    inbound = list(reversed(outbound[1:]))
+    full = outbound + inbound
+    return full
+
+
 def build_search_waypoints_for_pattern(
     pattern: str,
     tilt_angles: list[float],
@@ -134,18 +257,39 @@ def build_search_waypoints_for_pattern(
     pan_max: float = PAN_MAX,
     tilt_min: float,
     tilt_max: float,
+    square_first_half_deg: float = 0.0,
 ) -> list[tuple[float, float]]:
-    if pattern.strip().lower() == "sweep":
+    name = pattern.strip().lower()
+    if name == "sweep":
         return build_search_waypoints(
             tilt_angles, pan_steps, pan_min=pan_min, pan_max=pan_max
         )
-    return build_spiral_waypoints(
-        tilt_angles,
+    if name in ("square", "concentric_square", "boxes"):
+        return build_concentric_square_waypoints(
+            pan_steps,
+            pan_min=pan_min,
+            pan_max=pan_max,
+            tilt_min=tilt_min,
+            tilt_max=tilt_max,
+            first_half_deg=square_first_half_deg,
+        )
+    if name == "spiral":
+        return build_spiral_waypoints(
+            tilt_angles,
+            pan_steps,
+            pan_min=pan_min,
+            pan_max=pan_max,
+            tilt_min=tilt_min,
+            tilt_max=tilt_max,
+        )
+    logger.warning("unknown search pattern %r, using square", pattern)
+    return build_concentric_square_waypoints(
         pan_steps,
         pan_min=pan_min,
         pan_max=pan_max,
         tilt_min=tilt_min,
         tilt_max=tilt_max,
+        first_half_deg=square_first_half_deg,
     )
 
 

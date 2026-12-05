@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import os
 
+from config.bootstrap import ensure_loaded
+
+ensure_loaded()
+
 
 def _float_env(key: str, default: float) -> float:
     raw = os.environ.get(key, "").strip()
@@ -63,7 +67,8 @@ SEARCH_DWELL_S = _float_env("CAT_DETERRENT_SEARCH_DWELL_S", SEARCH_INTERVAL_S)
 # Override tilt list, e.g. "40,90,140" — else levels are spread between TILT_MIN/MAX
 SEARCH_TILT_ANGLES = os.environ.get("CAT_DETERRENT_SEARCH_TILTS", "10, 20, 30, 40").strip()
 # spiral (center outward) | sweep (legacy min→max pan per tilt)
-SEARCH_PATTERN = os.environ.get("CAT_DETERRENT_SEARCH_PATTERN", "spiral").strip().lower()
+SEARCH_PATTERN = os.environ.get("CAT_DETERRENT_SEARCH_PATTERN", "square").strip().lower()
+SEARCH_SQUARE_FIRST_HALF = _float_env("CAT_DETERRENT_SEARCH_SQUARE_HALF", 0.0)
 
 # Auto pump when cat is centered (off by default; enable with --fire or env)
 PUMP_AUTO_ENABLED = _bool_env("CAT_DETERRENT_PUMP_AUTO", False)

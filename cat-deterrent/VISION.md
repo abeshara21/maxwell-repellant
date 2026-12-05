@@ -1,5 +1,7 @@
 # Cat detection & training clips (Phase 2)
 
+Detector and camera defaults: **[`cat_deterrent.ini`](cat_deterrent.ini)** ([CONFIG.md](CONFIG.md)).
+
 Detect cats with the Pi camera, print image location, and auto-record short clips when a cat is in frame. Clips roll over when storage exceeds a configurable cap (default **1 GB**).
 
 **Default detector on the Pi:** OpenCV **YOLOX ONNX** (~34 MB download). Pip’s `opencv-python-headless` has no Caffe (`readNetFromCaffe`), so we use `cv2.dnn.readNet` + ONNX — no PyTorch.

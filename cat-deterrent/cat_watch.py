@@ -3,6 +3,10 @@
 
 from __future__ import annotations
 
+from config.bootstrap import ensure_loaded
+
+ensure_loaded()
+
 import argparse
 import logging
 import signal

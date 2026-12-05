@@ -9,6 +9,10 @@ from __future__ import annotations
 
 import logging
 import os
+
+from config.bootstrap import ensure_loaded
+
+ensure_loaded()
 import sys
 from dataclasses import dataclass
 from enum import Enum
