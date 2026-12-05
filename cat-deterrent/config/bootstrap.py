@@ -60,6 +60,7 @@ def ensure_loaded() -> Path | None:
     _opt(parser, "hardware", "tilt_step", "CAT_DETERRENT_TILT_STEP")
     _opt(parser, "hardware", "pump_burst_duration", "CAT_DETERRENT_PUMP_BURST_S")
     _opt(parser, "hardware", "relay_pin", "CAT_DETERRENT_RELAY_PIN")
+    _opt(parser, "hardware", "relay_active_high", "CAT_DETERRENT_RELAY_ACTIVE_HIGH")
 
     _opt(parser, "vision", "detector", "CAT_DETERRENT_DETECTOR")
     _opt(parser, "vision", "det_conf", "CAT_DETERRENT_DET_CONF")

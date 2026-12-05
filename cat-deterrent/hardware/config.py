@@ -19,9 +19,18 @@ def _float(key: str, default: float) -> float:
     return float(raw) if raw else default
 
 
+def _bool(key: str, default: bool) -> bool:
+    raw = os.environ.get(key, "").strip().lower()
+    if not raw:
+        return default
+    return raw in ("1", "true", "yes", "on")
+
+
 SERVO_PAN_CHANNEL = 0
 SERVO_TILT_CHANNEL = 1
 RELAY_PIN = _int("CAT_DETERRENT_RELAY_PIN", 17)
+# gpiozero active_high: True = high-level trigger (IN high energizes relay).
+RELAY_ACTIVE_HIGH = _bool("CAT_DETERRENT_RELAY_ACTIVE_HIGH", False)
 
 PAN_MIN = _int("CAT_DETERRENT_PAN_MIN", 10)
 PAN_MAX = _int("CAT_DETERRENT_PAN_MAX", 170)

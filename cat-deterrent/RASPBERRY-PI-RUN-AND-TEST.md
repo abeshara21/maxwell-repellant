@@ -250,7 +250,7 @@ For systemd or auto-start on boot, set that up later; Phase 1 is meant for inter
 | `No module named 'adafruit_servokit'` | `source .venv/bin/activate` and `pip install -r requirements.txt` |
 | `i2cdetect` shows no `40` | Enable I2C, check SDA/SCL (GPIO 2/3), 3.3 V logic VCC on PCA9685, common GND |
 | Servo jitters or resets Pi | Power servos from PSU 5 V on PCA9685 V+, add 100–470 µF cap near driver |
-| Relay always on/off wrong | Confirm **low-level trigger**; GPIO 17 matches `RELAY_PIN` in `hardware/config.py` |
+| Relay always on/off wrong | Set `relay_active_high` in **`cat_deterrent.ini`** to match your module (high vs low trigger); confirm GPIO 17 |
 | Log says "mock mode" on the Pi | Unset `CAT_DETERRENT_MOCK`; do not use `--mock` |
 | Permission errors on GPIO | `sudo python manual_control.py --line` once, or fix group membership (section 1.4) |
 | Pump runs continuously after crash | Cycle power on relay/pump; always exit with Ctrl+C or `quit` |

@@ -6,7 +6,7 @@ import logging
 import time
 from typing import TYPE_CHECKING
 
-from .config import PUMP_BURST_DURATION, RELAY_PIN
+from .config import PUMP_BURST_DURATION, RELAY_ACTIVE_HIGH, RELAY_PIN
 from .platform import should_use_mock
 
 if TYPE_CHECKING:
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 class PumpController:
-    """Switches the water pump through a low-level-trigger relay on RELAY_PIN."""
+    """Switches the water pump through a GPIO relay on RELAY_PIN."""
 
     def __init__(self, mock: bool | None = None) -> None:
         use_mock = should_use_mock(mock)
@@ -30,8 +30,13 @@ class PumpController:
 
         from gpiozero import OutputDevice
 
-        # Low-level trigger: on() pulls IN low and energizes the relay.
-        self._relay = OutputDevice(RELAY_PIN, active_high=False, initial_value=False)
+        trigger = "high-level" if RELAY_ACTIVE_HIGH else "low-level"
+        logger.info("Pump relay GPIO %s, %s trigger", RELAY_PIN, trigger)
+        self._relay = OutputDevice(
+            RELAY_PIN,
+            active_high=RELAY_ACTIVE_HIGH,
+            initial_value=False,
+        )
 
     @property
     def is_on(self) -> bool:
