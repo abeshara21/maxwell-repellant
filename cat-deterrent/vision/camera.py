@@ -24,14 +24,19 @@ from vision.config import (
 logger = logging.getLogger(__name__)
 
 
-def _picam_frame_to_bgr(frame: np.ndarray, *, is_yuv: bool = False) -> np.ndarray:
+def _picam_frame_to_bgr(
+    frame: np.ndarray,
+    *,
+    is_yuv: bool = False,
+    is_rgb: bool = True,
+) -> np.ndarray:
     """Map picamera2 stream to OpenCV BGR."""
     if is_yuv:
         return cv2.cvtColor(frame, cv2.COLOR_YUV420p2BGR)
     mode = os.environ.get("CAT_DETERRENT_SWAP_RB", "auto").strip().lower()
     if mode in ("0", "false", "no"):
         return frame
-    if mode in ("1", "true", "yes"):
+    if mode in ("1", "true", "yes") or (mode == "auto" and is_rgb):
         return cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
     return frame
 
@@ -172,11 +177,19 @@ class CameraStream:
         """Grab main BGR and optional lores BGR (for background capture thread)."""
         if self._backend == "picamera2":
             assert self._picam is not None
-            main = _picam_frame_to_bgr(self._picam.capture_array("main"))
+            rgb_fmt = self._picam_pixel_format.upper().startswith("RGB")
+            main = _picam_frame_to_bgr(
+                self._picam.capture_array("main"),
+                is_rgb=rgb_fmt,
+            )
             lores: np.ndarray | None = None
             if self.dual_stream:
                 raw = self._picam.capture_array("lores")
-                lores = _picam_frame_to_bgr(raw, is_yuv=self._picam_lores_yuv)
+                lores = _picam_frame_to_bgr(
+                    raw,
+                    is_yuv=self._picam_lores_yuv,
+                    is_rgb=rgb_fmt and not self._picam_lores_yuv,
+                )
             return True, main, lores
 
         if self._backend in ("opencv", "file"):

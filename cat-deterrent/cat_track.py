@@ -265,6 +265,12 @@ def main(argv: list[str] | None = None) -> int:
     platform = get_platform()
     if platform.on_raspberry_pi:
         print(f"Board: {platform.board_model}  profile={platform.profile.value}")
+        swap = os.environ.get("CAT_DETERRENT_SWAP_RB", "auto")
+        if swap.strip().lower() == "auto":
+            print(
+                "camera: swap_rb=auto converts picamera RGB888→BGR for detection; "
+                "if colors look wrong set swap_rb = 0 or 1 in cat_deterrent.ini"
+            )
 
     control_fps = CONTROL_FPS
     control_period = 1.0 / max(1, control_fps)

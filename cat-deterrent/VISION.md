@@ -44,7 +44,7 @@ rpicam-hello --timeout 5000
 
 OpenCV expects **BGR**. On some Pi + picamera2 builds, an extra `RGB→BGR` swap makes people look **blue** while `rpicam-hello` looks fine.
 
-After `git pull`, default is **no auto swap**. If still wrong:
+**`swap_rb = auto`** in [`cat_deterrent.ini`](cat_deterrent.ini) converts picamera **RGB888 → BGR** for detection (usual Pi case). If preview colours are still wrong, set `swap_rb = 1` or `0`, or:
 
 ```bash
 export CAT_DETERRENT_SWAP_RB=1   # force RGB→BGR
