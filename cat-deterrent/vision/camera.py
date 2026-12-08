@@ -24,20 +24,16 @@ from vision.config import (
 logger = logging.getLogger(__name__)
 
 
-def _picam_frame_to_bgr(
-    frame: np.ndarray,
-    *,
-    is_yuv: bool = False,
-    is_rgb: bool = True,
-) -> np.ndarray:
-    """Map picamera2 stream to OpenCV BGR."""
+def _picam_frame_to_bgr(frame: np.ndarray, *, is_yuv: bool = False) -> np.ndarray:
+    """Map picamera2 stream to OpenCV BGR (preview / overlay)."""
     if is_yuv:
         return cv2.cvtColor(frame, cv2.COLOR_YUV420p2BGR)
     mode = os.environ.get("CAT_DETERRENT_SWAP_RB", "auto").strip().lower()
     if mode in ("0", "false", "no"):
         return frame
-    if mode in ("1", "true", "yes") or (mode == "auto" and is_rgb):
+    if mode in ("1", "true", "yes"):
         return cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
+    # auto: no swap — set swap_rb = 1 if preview is red/blue tinted vs rpicam-hello
     return frame
 
 
@@ -177,19 +173,26 @@ class CameraStream:
         """Grab main BGR and optional lores BGR (for background capture thread)."""
         if self._backend == "picamera2":
             assert self._picam is not None
-            rgb_fmt = self._picam_pixel_format.upper().startswith("RGB")
-            main = _picam_frame_to_bgr(
-                self._picam.capture_array("main"),
-                is_rgb=rgb_fmt,
-            )
-            lores: np.ndarray | None = None
-            if self.dual_stream:
-                raw = self._picam.capture_array("lores")
-                lores = _picam_frame_to_bgr(
-                    raw,
-                    is_yuv=self._picam_lores_yuv,
-                    is_rgb=rgb_fmt and not self._picam_lores_yuv,
-                )
+            try:
+                request = self._picam.capture_request()
+                try:
+                    main = _picam_frame_to_bgr(request.make_array("main"))
+                    lores: np.ndarray | None = None
+                    if self.dual_stream:
+                        lores = _picam_frame_to_bgr(
+                            request.make_array("lores"),
+                            is_yuv=self._picam_lores_yuv,
+                        )
+                finally:
+                    request.release()
+            except Exception:
+                main = _picam_frame_to_bgr(self._picam.capture_array("main"))
+                lores = None
+                if self.dual_stream:
+                    lores = _picam_frame_to_bgr(
+                        self._picam.capture_array("lores"),
+                        is_yuv=self._picam_lores_yuv,
+                    )
             return True, main, lores
 
         if self._backend in ("opencv", "file"):

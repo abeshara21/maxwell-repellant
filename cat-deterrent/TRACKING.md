@@ -104,6 +104,8 @@ python cat_track.py --preview-web
 
 Camera Module 3 / global shutter can push higher `CAM_FPS`; fix exposure only if motion blur hurts tracking.
 
+**Detection input:** `[vision] detect_source` in [`cat_deterrent.ini`](cat_deterrent.ini) — default **`main_resize`** runs YOLO on the same preview frame (downscaled only on inference ticks). Use **`hardware_lores`** to shave a little CPU. Set **`swap_rb = 0`** if preview faces look blue after a pull.
+
 ### Detection hold (search gating)
 
 | Constant | Env | Default |

@@ -60,6 +60,7 @@ from vision.config import (
     FAST_TRACK_MODE,
     PREVIEW_FPS,
     TRACK_DETECT_EVERY_N_FRAMES,
+    TRACK_DETECT_SOURCE,
     YOLO_MODEL_NAME,
 )
 from vision.detector import CatDetector
@@ -214,6 +215,22 @@ def _scale_lores_detections(
     ]
 
 
+def _inference_frame(
+    frame_bgr,
+    *,
+    detect_source: str,
+    read_detect_frame,
+    lores_w: int,
+    lores_h: int,
+):
+    if detect_source == "main_resize":
+        if frame_bgr.shape[1] == lores_w and frame_bgr.shape[0] == lores_h:
+            return frame_bgr
+        return cv2.resize(frame_bgr, (lores_w, lores_h), interpolation=cv2.INTER_AREA)
+    _, lores = read_detect_frame()
+    return lores
+
+
 def _resolve_aim_detection(
     *,
     frame_bgr,
@@ -223,6 +240,7 @@ def _resolve_aim_detection(
     detector: CatDetector,
     fast: BboxFastTracker,
     read_detect_frame,
+    detect_source: str,
     lores_w: int,
     lores_h: int,
 ) -> tuple[Detection | None, Detection | None, list[Detection]]:
@@ -231,8 +249,14 @@ def _resolve_aim_detection(
     overlay: list[Detection] = []
 
     if ran_inference:
-        _, lores = read_detect_frame()
-        raw = detector.detect(lores)
+        infer_bgr = _inference_frame(
+            frame_bgr,
+            detect_source=detect_source,
+            read_detect_frame=read_detect_frame,
+            lores_w=lores_w,
+            lores_h=lores_h,
+        )
+        raw = detector.detect(infer_bgr)
         overlay = _scale_lores_detections(
             raw, lores_w=lores_w, lores_h=lores_h, main_w=frame_w, main_h=frame_h
         )
@@ -265,12 +289,6 @@ def main(argv: list[str] | None = None) -> int:
     platform = get_platform()
     if platform.on_raspberry_pi:
         print(f"Board: {platform.board_model}  profile={platform.profile.value}")
-        swap = os.environ.get("CAT_DETERRENT_SWAP_RB", "auto")
-        if swap.strip().lower() == "auto":
-            print(
-                "camera: swap_rb=auto converts picamera RGB888→BGR for detection; "
-                "if colors look wrong set swap_rb = 0 or 1 in cat_deterrent.ini"
-            )
 
     control_fps = CONTROL_FPS
     control_period = 1.0 / max(1, control_fps)
@@ -283,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     print(
         f"latency: detect every {TRACK_DETECT_EVERY_N_FRAMES} frame(s), "
-        f"lores {CAMERA_LORES_WIDTH}x{CAMERA_LORES_HEIGHT}, "
+        f"source={TRACK_DETECT_SOURCE} @ {CAMERA_LORES_WIDTH}x{CAMERA_LORES_HEIGHT}, "
         f"fast_track={FAST_TRACK_MODE}, control {control_fps} FPS, "
         f"preview {args.preview_fps} FPS"
     )
@@ -426,6 +444,7 @@ def main(argv: list[str] | None = None) -> int:
                 detector=detector,
                 fast=fast,
                 read_detect_frame=read_detect_frame,
+                detect_source=TRACK_DETECT_SOURCE,
                 lores_w=lores_w,
                 lores_h=lores_h,
             )

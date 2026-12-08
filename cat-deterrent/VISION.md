@@ -44,13 +44,13 @@ rpicam-hello --timeout 5000
 
 OpenCV expects **BGR**. On some Pi + picamera2 builds, an extra `RGB→BGR` swap makes people look **blue** while `rpicam-hello` looks fine.
 
-**`swap_rb = auto`** in [`cat_deterrent.ini`](cat_deterrent.ini) converts picamera **RGB888 → BGR** for detection (usual Pi case). If preview colours are still wrong, set `swap_rb = 1` or `0`, or:
+Tune **`swap_rb`** in [`cat_deterrent.ini`](cat_deterrent.ini) until preview matches `rpicam-hello` (often **`0`** on Pi 400). Use **`1`** if faces look red/blue tinted.
+
+For **`cat_track`**, YOLO runs from **`detect_source = main_resize`** by default (same view as preview, resized only on inference frames). Use **`hardware_lores`** if you need slightly lower CPU.
 
 ```bash
-export CAT_DETERRENT_SWAP_RB=1   # force RGB→BGR
-python cat_watch.py --preview-web
-# or try:
-export CAT_DETERRENT_SWAP_RB=0
+export CAT_DETERRENT_SWAP_RB=1   # force RGB→BGR for preview
+export CAT_DETERRENT_TRACK_DETECT_SOURCE=hardware_lores
 ```
 
 First `cat_watch` run downloads **YOLOX** into `data/models/` (~34 MB), or run `python tools/download_models.py`.

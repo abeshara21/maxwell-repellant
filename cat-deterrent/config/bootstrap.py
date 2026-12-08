@@ -71,6 +71,7 @@ def ensure_loaded() -> Path | None:
     _opt(parser, "vision", "max_clip_gb", "CAT_DETERRENT_MAX_CLIP_GB")
     _opt(parser, "vision", "detect_every", "CAT_DETERRENT_DETECT_EVERY")
     _opt(parser, "vision", "track_detect_every", "CAT_DETERRENT_TRACK_DETECT_EVERY")
+    _opt(parser, "vision", "detect_source", "CAT_DETERRENT_TRACK_DETECT_SOURCE")
     _opt(parser, "vision", "clip_min_s", "CAT_DETERRENT_CLIP_MIN_S")
     _opt(parser, "vision", "clip_max_s", "CAT_DETERRENT_CLIP_MAX_S")
     _opt(parser, "vision", "clip_tail_s", "CAT_DETERRENT_CLIP_TAIL_S")

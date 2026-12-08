@@ -56,6 +56,12 @@ def _default_track_detect_every() -> int:
 
 TRACK_DETECT_EVERY_N_FRAMES = _default_track_detect_every()
 
+# cat_track YOLO input: hardware_lores | main_resize (same view as preview; resize only on infer frames)
+_detect_src = os.environ.get("CAT_DETERRENT_TRACK_DETECT_SOURCE", "main_resize").strip().lower()
+TRACK_DETECT_SOURCE = (
+    _detect_src if _detect_src in ("hardware_lores", "main_resize") else "main_resize"
+)
+
 CONTROL_FPS = int(
     os.environ.get("CAT_DETERRENT_CONTROL_FPS", str(min(CAMERA_FPS, 30)))
 )
