@@ -327,7 +327,11 @@ def main(argv: list[str] | None = None) -> int:
         f"invert pan={PAN_AIM_INVERT} tilt={TILT_AIM_INVERT}"
     )
     async_note = ""
-    use_async = ASYNC_DETECT and not args.mock and not args.sync_detect
+    use_async = (
+        ASYNC_DETECT and not args.mock and not args.sync_detect and not args.no_search
+    )
+    if args.no_search and ASYNC_DETECT and not args.mock and not args.sync_detect:
+        print("note: --no-search uses sync detect (async empty results break lock-on)")
     if use_async:
         async_note = (
             f"async detect search_age={ASYNC_DETECT_MAX_AGE_SEARCH_S}s "
@@ -509,9 +513,12 @@ def main(argv: list[str] | None = None) -> int:
                 if snap is not None:
                     age_s = time.monotonic() - snap.captured_mono
                     if _accept_async_snap(snap, age_s, searching=prev_searching):
-                        ran_inference = True
-                        async_overlay = snap.detections
-                        init_frame = main_ring.get(snap.frame_id)
+                        # Empty async infer clears fast track — only while SEARCH runs.
+                        # While locked on a cat (not searching), ignore empty async.
+                        if snap.detections or prev_searching:
+                            ran_inference = True
+                            async_overlay = snap.detections
+                            init_frame = main_ring.get(snap.frame_id)
                     else:
                         if snap.detections:
                             stale_cat_drop_count += 1
