@@ -71,6 +71,10 @@ def _bool_env(key: str, default: bool) -> bool:
 
 # YOLO on a background thread so the servo loop does not freeze during inference.
 ASYNC_DETECT = _bool_env("CAT_DETERRENT_ASYNC_DETECT", True)
+ASYNC_DETECT_MAX_AGE_S = float(os.environ.get("CAT_DETERRENT_ASYNC_MAX_AGE_S", "0.28"))
+ASYNC_SUBMIT_EVERY_FRAMES = max(
+    1, int(os.environ.get("CAT_DETERRENT_ASYNC_SUBMIT_EVERY", "1"))
+)
 
 CONTROL_FPS = int(
     os.environ.get("CAT_DETERRENT_CONTROL_FPS", str(min(CAMERA_FPS, 30)))

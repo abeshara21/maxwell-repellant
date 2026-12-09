@@ -62,6 +62,8 @@ from vision.config import (
     FAST_TRACK_MODE,
     PREVIEW_FPS,
     ASYNC_DETECT,
+    ASYNC_DETECT_MAX_AGE_S,
+    ASYNC_SUBMIT_EVERY_FRAMES,
     TRACK_DETECT_EVERY_N_FRAMES,
     TRACK_DETECT_SOURCE,
     YOLO_MODEL_NAME,
@@ -247,6 +249,7 @@ def _resolve_aim_detection(
     lores_w: int,
     lores_h: int,
     async_overlay: list[Detection] | None = None,
+    init_frame_bgr=None,
 ) -> tuple[Detection | None, Detection | None, list[Detection]]:
     """Returns (aim_detection, yolo_best_on_main, scaled_yolo_list_for_overlay)."""
     yolo_best: Detection | None = None
@@ -268,9 +271,10 @@ def _resolve_aim_detection(
                 raw, lores_w=lores_w, lores_h=lores_h, main_w=frame_w, main_h=frame_h
             )
         yolo_best = pick_best_cat(overlay)
+        track_frame = init_frame_bgr if init_frame_bgr is not None else frame_bgr
         if yolo_best is not None:
             if fast.enabled:
-                fast.init_from_detection(frame_bgr, yolo_best)
+                fast.init_from_detection(track_frame, yolo_best)
             return yolo_best, yolo_best, overlay
         if fast.enabled:
             fast.reset()
@@ -306,8 +310,15 @@ def main(argv: list[str] | None = None) -> int:
         f"max_step={AIM_MAX_STEP_DEG}° deadband={AIM_DEADBAND} "
         f"invert pan={PAN_AIM_INVERT} tilt={TILT_AIM_INVERT}"
     )
+    async_note = ""
+    if ASYNC_DETECT and not args.mock:
+        async_note = (
+            f"async detect max_age={ASYNC_DETECT_MAX_AGE_S}s submit/={ASYNC_SUBMIT_EVERY_FRAMES}"
+        )
+    else:
+        async_note = f"detect every {TRACK_DETECT_EVERY_N_FRAMES} frame(s)"
     print(
-        f"latency: {'async detect' if ASYNC_DETECT and not args.mock else f'detect every {TRACK_DETECT_EVERY_N_FRAMES} frame(s)'}, "
+        f"latency: {async_note}, "
         f"source={TRACK_DETECT_SOURCE} @ {CAMERA_LORES_WIDTH}x{CAMERA_LORES_HEIGHT}, "
         f"fast_track={FAST_TRACK_MODE}, control {control_fps} FPS, "
         f"preview {args.preview_fps} FPS"
@@ -438,6 +449,7 @@ def main(argv: list[str] | None = None) -> int:
         time.sleep(0.02)
 
     frame_index = 0
+    main_ring: dict[int, object] = {}
     det_hold = DetectionHold(hold_s=TRACK_HOLD_S, miss_cycles=TRACK_MISS_CYCLES)
     hold_active = False
     yolo_confirmed_cat = False
@@ -453,18 +465,39 @@ def main(argv: list[str] | None = None) -> int:
                 continue
 
             async_overlay: list[Detection] | None = None
+            init_frame = None
+            ran_inference = False
             if async_det is not None:
-                async_det.submit(
-                    _inference_frame(
-                        frame,
-                        detect_source=TRACK_DETECT_SOURCE,
-                        read_detect_frame=read_detect_frame,
-                        lores_w=lores_w,
-                        lores_h=lores_h,
+                if frame_index % ASYNC_SUBMIT_EVERY_FRAMES == 0:
+                    main_ring[frame_index] = frame.copy()
+                    for old_id in list(main_ring):
+                        if frame_index - old_id > 24:
+                            del main_ring[old_id]
+                    async_det.submit(
+                        _inference_frame(
+                            frame,
+                            detect_source=TRACK_DETECT_SOURCE,
+                            read_detect_frame=read_detect_frame,
+                            lores_w=lores_w,
+                            lores_h=lores_h,
+                        ),
+                        frame_id=frame_index,
+                        captured_mono=loop_start,
                     )
-                )
-                async_overlay = async_det.poll()
-                ran_inference = async_overlay is not None
+                snap = async_det.poll()
+                if snap is not None:
+                    age_s = time.monotonic() - snap.captured_mono
+                    if age_s <= ASYNC_DETECT_MAX_AGE_S:
+                        ran_inference = True
+                        async_overlay = snap.detections
+                        init_frame = main_ring.get(snap.frame_id)
+                    elif snap.detections:
+                        logger.debug(
+                            "dropped stale detect age=%.2fs frame_id=%d (max %.2fs)",
+                            age_s,
+                            snap.frame_id,
+                            ASYNC_DETECT_MAX_AGE_S,
+                        )
             else:
                 ran_inference = frame_index % TRACK_DETECT_EVERY_N_FRAMES == 0
             aim_raw, yolo_best, yolo_overlay = _resolve_aim_detection(
@@ -479,6 +512,7 @@ def main(argv: list[str] | None = None) -> int:
                 lores_w=lores_w,
                 lores_h=lores_h,
                 async_overlay=async_overlay,
+                init_frame_bgr=init_frame,
             )
 
             now = time.monotonic()
