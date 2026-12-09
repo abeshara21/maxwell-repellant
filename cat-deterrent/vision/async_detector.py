@@ -1,0 +1,97 @@
+"""Run cat detection off the control thread so servos keep moving."""
+
+from __future__ import annotations
+
+import logging
+import threading
+
+import numpy as np
+
+from vision.bbox_scale import scale_detection
+from vision.detector import CatDetector
+from vision.types import Detection
+
+logger = logging.getLogger(__name__)
+
+
+class AsyncDetector:
+    """
+    Latest-frame detector.
+
+    ``submit`` never blocks. A single worker runs inference; if a newer frame
+    arrives while it is busy, the older pending frame is dropped. ``poll``
+    returns scaled-to-main detections once, or None when no result is ready.
+    An empty list means the model finished and saw no cat.
+    """
+
+    def __init__(
+        self,
+        detector: CatDetector,
+        *,
+        main_width: int,
+        main_height: int,
+    ) -> None:
+        self._detector = detector
+        self._main_w = main_width
+        self._main_h = main_height
+        self._lock = threading.Lock()
+        self._wake = threading.Event()
+        self._stop = threading.Event()
+        self._pending: np.ndarray | None = None
+        self._latest: list[Detection] = []
+        self._seq = 0
+        self._seen = 0
+        self._thread = threading.Thread(target=self._run, name="async-detect", daemon=True)
+        self._thread.start()
+        logger.info("AsyncDetector started (main %sx%s)", main_width, main_height)
+
+    def submit(self, frame_bgr: np.ndarray) -> None:
+        with self._lock:
+            self._pending = np.ascontiguousarray(frame_bgr).copy()
+        self._wake.set()
+
+    def poll(self) -> list[Detection] | None:
+        with self._lock:
+            if self._seq == self._seen:
+                return None
+            self._seen = self._seq
+            return list(self._latest)
+
+    def close(self) -> None:
+        self._stop.set()
+        self._wake.set()
+        self._thread.join(timeout=2.0)
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            self._wake.wait(timeout=0.25)
+            if self._stop.is_set():
+                return
+            with self._lock:
+                frame = self._pending
+                self._pending = None
+                if frame is None:
+                    self._wake.clear()
+            if frame is None:
+                continue
+            try:
+                raw = self._detector.detect(frame)
+                height, width = frame.shape[:2]
+                scaled = [
+                    scale_detection(
+                        det,
+                        from_width=width,
+                        from_height=height,
+                        to_width=self._main_w,
+                        to_height=self._main_h,
+                    )
+                    for det in raw
+                ]
+            except Exception:
+                logger.exception("async detect failed")
+                scaled = []
+            with self._lock:
+                self._latest = scaled
+                self._seq += 1
+                if self._pending is None:
+                    self._wake.clear()

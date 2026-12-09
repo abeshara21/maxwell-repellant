@@ -68,7 +68,9 @@ When nothing is detected, the rig **scans pan** at several **tilt** heights, adv
 
 Disable search: `python cat_track.py --no-search` or `CAT_DETERRENT_SEARCH_ENABLED=0`.
 
-Search **slews** toward each waypoint (like tracking step limits), instead of jumping. Smoother motion: lower `SEARCH_MAX_STEP` (e.g. 2–3°) and/or raise `CONTROL_FPS`; shorter `SEARCH_DWELL_S` (e.g. 0.2) spends less time parked at each pose.
+**`pattern = coverage`** (default) is a continuous lawnmower. Tilt rows are spaced from the camera vertical field of view (`coverage_vfov`, `coverage_overlap`) so the whole servo range is actually seen, rows run center-out, and pan slows near the middle of the limits (where a cat is more likely). `dwell_s` is not used. `square`, `spiral`, and `sweep` still slew waypoint to waypoint; lower `SEARCH_MAX_STEP` and `SEARCH_DWELL_S` to smooth those.
+
+YOLO runs on a **background thread** when `async_detect = true`, so the scan does not freeze while the model runs. Set `async_detect = false` to go back to detecting every `track_detect_every` control frames on the servo thread.
 
 ### Detection hold (avoid search “skipping over” the cat)
 

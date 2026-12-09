@@ -62,6 +62,16 @@ TRACK_DETECT_SOURCE = (
     _detect_src if _detect_src in ("hardware_lores", "main_resize") else "main_resize"
 )
 
+def _bool_env(key: str, default: bool) -> bool:
+    raw = os.environ.get(key, "").strip().lower()
+    if not raw:
+        return default
+    return raw in ("1", "true", "yes", "on")
+
+
+# YOLO on a background thread so the servo loop does not freeze during inference.
+ASYNC_DETECT = _bool_env("CAT_DETERRENT_ASYNC_DETECT", True)
+
 CONTROL_FPS = int(
     os.environ.get("CAT_DETERRENT_CONTROL_FPS", str(min(CAMERA_FPS, 30)))
 )

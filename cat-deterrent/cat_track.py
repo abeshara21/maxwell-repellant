@@ -28,6 +28,7 @@ from control.config import (
     SEARCH_DWELL_S,
     SEARCH_MAX_STEP_DEG,
     SEARCH_PAN_STEPS,
+    SEARCH_PATTERN,
     SEARCH_TILT_LEVELS,
     TILT_AIM_INVERT,
     PUMP_AUTO_ENABLED,
@@ -45,6 +46,7 @@ from hardware.platform import get_platform
 from hardware.pump_controller import PumpController
 from hardware.servo_controller import ServoController
 from vision.async_camera import AsyncCameraStream
+from vision.async_detector import AsyncDetector
 from vision.bbox_fast_tracker import BboxFastTracker
 from vision.bbox_scale import scale_detection
 from vision.camera import CameraStream
@@ -59,6 +61,7 @@ from vision.config import (
     DETECTOR_BACKEND,
     FAST_TRACK_MODE,
     PREVIEW_FPS,
+    ASYNC_DETECT,
     TRACK_DETECT_EVERY_N_FRAMES,
     TRACK_DETECT_SOURCE,
     YOLO_MODEL_NAME,
@@ -243,23 +246,27 @@ def _resolve_aim_detection(
     detect_source: str,
     lores_w: int,
     lores_h: int,
+    async_overlay: list[Detection] | None = None,
 ) -> tuple[Detection | None, Detection | None, list[Detection]]:
     """Returns (aim_detection, yolo_best_on_main, scaled_yolo_list_for_overlay)."""
     yolo_best: Detection | None = None
     overlay: list[Detection] = []
 
     if ran_inference:
-        infer_bgr = _inference_frame(
-            frame_bgr,
-            detect_source=detect_source,
-            read_detect_frame=read_detect_frame,
-            lores_w=lores_w,
-            lores_h=lores_h,
-        )
-        raw = detector.detect(infer_bgr)
-        overlay = _scale_lores_detections(
-            raw, lores_w=lores_w, lores_h=lores_h, main_w=frame_w, main_h=frame_h
-        )
+        if async_overlay is not None:
+            overlay = async_overlay
+        else:
+            infer_bgr = _inference_frame(
+                frame_bgr,
+                detect_source=detect_source,
+                read_detect_frame=read_detect_frame,
+                lores_w=lores_w,
+                lores_h=lores_h,
+            )
+            raw = detector.detect(infer_bgr)
+            overlay = _scale_lores_detections(
+                raw, lores_w=lores_w, lores_h=lores_h, main_w=frame_w, main_h=frame_h
+            )
         yolo_best = pick_best_cat(overlay)
         if yolo_best is not None:
             if fast.enabled:
@@ -300,17 +307,23 @@ def main(argv: list[str] | None = None) -> int:
         f"invert pan={PAN_AIM_INVERT} tilt={TILT_AIM_INVERT}"
     )
     print(
-        f"latency: detect every {TRACK_DETECT_EVERY_N_FRAMES} frame(s), "
+        f"latency: {'async detect' if ASYNC_DETECT and not args.mock else f'detect every {TRACK_DETECT_EVERY_N_FRAMES} frame(s)'}, "
         f"source={TRACK_DETECT_SOURCE} @ {CAMERA_LORES_WIDTH}x{CAMERA_LORES_HEIGHT}, "
         f"fast_track={FAST_TRACK_MODE}, control {control_fps} FPS, "
         f"preview {args.preview_fps} FPS"
     )
     if not args.no_search:
-        print(
-            f"search: slew {SEARCH_MAX_STEP_DEG}°/frame, dwell {SEARCH_DWELL_S}s, "
-            f"{SEARCH_TILT_LEVELS} tilt level(s), {SEARCH_PAN_STEPS} pan step(s); "
-            f"pause {LOST_TARGET_S}s after last cat"
-        )
+        if SEARCH_PATTERN.strip().lower() in ("coverage", "raster", "koopman"):
+            print(
+                f"search: {SEARCH_PATTERN} continuous, edge slew {SEARCH_MAX_STEP_DEG}°/frame "
+                f"(slower at pan center); pause {LOST_TARGET_S}s after last cat"
+            )
+        else:
+            print(
+                f"search: {SEARCH_PATTERN} slew {SEARCH_MAX_STEP_DEG}°/frame, dwell {SEARCH_DWELL_S}s, "
+                f"{SEARCH_TILT_LEVELS} tilt level(s), {SEARCH_PAN_STEPS} pan step(s); "
+                f"pause {LOST_TARGET_S}s after last cat"
+            )
     print(
         f"track hold: {TRACK_HOLD_S:.2f}s, {TRACK_MISS_CYCLES} empty inference cycle(s) to drop"
     )
@@ -369,6 +382,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     if not args.mock:
         print(f"detector backend: {detector.backend}")
+
+    async_det: AsyncDetector | None = None
+    if ASYNC_DETECT and not args.mock:
+        async_det = AsyncDetector(detector, main_width=frame_w, main_height=frame_h)
 
     fast = BboxFastTracker()
     servos = ServoController(mock=_servo_mock(args))
@@ -435,7 +452,21 @@ def main(argv: list[str] | None = None) -> int:
                 time.sleep(0.02)
                 continue
 
-            ran_inference = frame_index % TRACK_DETECT_EVERY_N_FRAMES == 0
+            async_overlay: list[Detection] | None = None
+            if async_det is not None:
+                async_det.submit(
+                    _inference_frame(
+                        frame,
+                        detect_source=TRACK_DETECT_SOURCE,
+                        read_detect_frame=read_detect_frame,
+                        lores_w=lores_w,
+                        lores_h=lores_h,
+                    )
+                )
+                async_overlay = async_det.poll()
+                ran_inference = async_overlay is not None
+            else:
+                ran_inference = frame_index % TRACK_DETECT_EVERY_N_FRAMES == 0
             aim_raw, yolo_best, yolo_overlay = _resolve_aim_detection(
                 frame_bgr=frame,
                 frame_w=frame_w,
@@ -447,6 +478,7 @@ def main(argv: list[str] | None = None) -> int:
                 detect_source=TRACK_DETECT_SOURCE,
                 lores_w=lores_w,
                 lores_h=lores_h,
+                async_overlay=async_overlay,
             )
 
             now = time.monotonic()
@@ -532,6 +564,8 @@ def main(argv: list[str] | None = None) -> int:
             if sleep_s > 0:
                 time.sleep(sleep_s)
     finally:
+        if async_det is not None:
+            async_det.close()
         if pump_gate is not None:
             pump_gate.close()
         tracker.close()

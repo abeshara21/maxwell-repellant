@@ -9,6 +9,9 @@ from control.aim_mapper import AimError, error_from_detection, proportional_step
 from control.config import (
     LOST_TARGET_S,
     SEARCH_ARRIVE_DEG,
+    SEARCH_COVERAGE_HFOV,
+    SEARCH_COVERAGE_OVERLAP,
+    SEARCH_COVERAGE_VFOV,
     SEARCH_DWELL_S,
     SEARCH_ENABLED,
     SEARCH_MAX_STEP_DEG,
@@ -18,6 +21,7 @@ from control.config import (
     SEARCH_TILT_ANGLES,
     SEARCH_TILT_LEVELS,
 )
+from control.search_coverage import CoverageSearch
 from control.search_pattern import (
     PanTiltSearch,
     build_search_waypoints_for_pattern,
@@ -50,36 +54,54 @@ class ClosedLoopTracker:
         self._had_target_last_frame = False
 
         use_search = SEARCH_ENABLED if search_enabled is None else search_enabled
-        self._search: PanTiltSearch | None = None
+        self._search: PanTiltSearch | CoverageSearch | None = None
         if use_search:
-            tilts = parse_tilt_angles(
-                SEARCH_TILT_ANGLES,
-                levels=SEARCH_TILT_LEVELS,
-                tilt_min=TILT_MIN,
-                tilt_max=TILT_MAX,
-            )
-            waypoints = build_search_waypoints_for_pattern(
-                SEARCH_PATTERN,
-                tilts,
-                SEARCH_PAN_STEPS,
-                pan_min=PAN_MIN,
-                pan_max=PAN_MAX,
-                tilt_min=TILT_MIN,
-                tilt_max=TILT_MAX,
-                square_first_half_deg=SEARCH_SQUARE_FIRST_HALF,
-            )
-            self._search = PanTiltSearch(waypoints, dwell_s=SEARCH_DWELL_S)
-            logger.info(
-                "search %s: %d waypoints slew %.1f°/frame dwell=%.1fs "
-                "(tilts=%s pan_steps=%d first=%s)",
-                SEARCH_PATTERN,
-                len(waypoints),
-                SEARCH_MAX_STEP_DEG,
-                SEARCH_DWELL_S,
-                [round(t) for t in tilts],
-                SEARCH_PAN_STEPS,
-                waypoints[0] if waypoints else None,
-            )
+            pattern = SEARCH_PATTERN.strip().lower()
+            if pattern in ("coverage", "raster", "koopman"):
+                self._search = CoverageSearch(
+                    pan_min=PAN_MIN,
+                    pan_max=PAN_MAX,
+                    tilt_min=TILT_MIN,
+                    tilt_max=TILT_MAX,
+                    vfov_deg=SEARCH_COVERAGE_VFOV,
+                    hfov_deg=SEARCH_COVERAGE_HFOV,
+                    overlap=SEARCH_COVERAGE_OVERLAP,
+                )
+                logger.info(
+                    "search %s slew %.1f°/frame (slower at pan center); %s",
+                    pattern,
+                    SEARCH_MAX_STEP_DEG,
+                    self._search.describe(),
+                )
+            else:
+                tilts = parse_tilt_angles(
+                    SEARCH_TILT_ANGLES,
+                    levels=SEARCH_TILT_LEVELS,
+                    tilt_min=TILT_MIN,
+                    tilt_max=TILT_MAX,
+                )
+                waypoints = build_search_waypoints_for_pattern(
+                    pattern,
+                    tilts,
+                    SEARCH_PAN_STEPS,
+                    pan_min=PAN_MIN,
+                    pan_max=PAN_MAX,
+                    tilt_min=TILT_MIN,
+                    tilt_max=TILT_MAX,
+                    square_first_half_deg=SEARCH_SQUARE_FIRST_HALF,
+                )
+                self._search = PanTiltSearch(waypoints, dwell_s=SEARCH_DWELL_S)
+                logger.info(
+                    "search %s: %d waypoints slew %.1f°/frame dwell=%.1fs "
+                    "(tilts=%s pan_steps=%d first=%s)",
+                    pattern,
+                    len(waypoints),
+                    SEARCH_MAX_STEP_DEG,
+                    SEARCH_DWELL_S,
+                    [round(t) for t in tilts],
+                    SEARCH_PAN_STEPS,
+                    waypoints[0] if waypoints else None,
+                )
 
     @property
     def on_target(self) -> bool:
@@ -117,21 +139,29 @@ class ClosedLoopTracker:
             return
 
         self._searching = True
-        tgt_pan, tgt_tilt = self._search.target()
-        pan, tilt = slew_toward(
-            self._servos.pan,
-            self._servos.tilt,
-            tgt_pan,
-            tgt_tilt,
-            SEARCH_MAX_STEP_DEG,
-        )
+        if isinstance(self._search, CoverageSearch):
+            pan, tilt = self._search.next_pose(
+                self._servos.pan,
+                self._servos.tilt,
+                max_step=SEARCH_MAX_STEP_DEG,
+                arrive_deg=SEARCH_ARRIVE_DEG,
+            )
+        else:
+            tgt_pan, tgt_tilt = self._search.target()
+            pan, tilt = slew_toward(
+                self._servos.pan,
+                self._servos.tilt,
+                tgt_pan,
+                tgt_tilt,
+                SEARCH_MAX_STEP_DEG,
+            )
+            self._search.notify_after_motion(
+                now,
+                pan,
+                tilt,
+                arrive_deg=SEARCH_ARRIVE_DEG,
+            )
         self._apply_pose(pan, tilt, log_prefix="search")
-        self._search.notify_after_motion(
-            now,
-            self._servos.pan,
-            self._servos.tilt,
-            arrive_deg=SEARCH_ARRIVE_DEG,
-        )
 
     def update(
         self,

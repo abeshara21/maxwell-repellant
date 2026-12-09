@@ -72,6 +72,7 @@ def ensure_loaded() -> Path | None:
     _opt(parser, "vision", "detect_every", "CAT_DETERRENT_DETECT_EVERY")
     _opt(parser, "vision", "track_detect_every", "CAT_DETERRENT_TRACK_DETECT_EVERY")
     _opt(parser, "vision", "detect_source", "CAT_DETERRENT_TRACK_DETECT_SOURCE")
+    _opt(parser, "vision", "async_detect", "CAT_DETERRENT_ASYNC_DETECT")
     _opt(parser, "vision", "clip_min_s", "CAT_DETERRENT_CLIP_MIN_S")
     _opt(parser, "vision", "clip_max_s", "CAT_DETERRENT_CLIP_MAX_S")
     _opt(parser, "vision", "clip_tail_s", "CAT_DETERRENT_CLIP_TAIL_S")
@@ -112,6 +113,9 @@ def ensure_loaded() -> Path | None:
     _opt(parser, "search", "max_step_deg", "CAT_DETERRENT_SEARCH_MAX_STEP")
     _opt(parser, "search", "arrive_deg", "CAT_DETERRENT_SEARCH_ARRIVE_DEG")
     _opt(parser, "search", "square_first_half", "CAT_DETERRENT_SEARCH_SQUARE_HALF")
+    _opt(parser, "search", "coverage_hfov", "CAT_DETERRENT_SEARCH_COVERAGE_HFOV")
+    _opt(parser, "search", "coverage_vfov", "CAT_DETERRENT_SEARCH_COVERAGE_VFOV")
+    _opt(parser, "search", "coverage_overlap", "CAT_DETERRENT_SEARCH_COVERAGE_OVERLAP")
 
     _opt(parser, "pump", "auto_enabled", "CAT_DETERRENT_PUMP_AUTO")
     _opt(parser, "pump", "cooldown_s", "CAT_DETERRENT_PUMP_COOLDOWN_S")
