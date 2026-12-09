@@ -41,12 +41,19 @@ Legacy reference — env names loaded from the INI:
 
 | Constant | Env | Default |
 |----------|-----|---------|
-| Pan P-gain | `CAT_DETERRENT_AIM_KP_PAN` | 40 (° per unit normalized error) |
-| Tilt P-gain | `CAT_DETERRENT_AIM_KP_TILT` | 40 |
-| Max step per frame | `CAT_DETERRENT_AIM_MAX_STEP` | 4° |
-| Deadband | `CAT_DETERRENT_AIM_DEADBAND` | 0.10 (normalized) |
-| Pan sign flip | `CAT_DETERRENT_PAN_AIM_INVERT` | `true` (matches swapped left/right in manual control) |
-| Tilt sign flip | `CAT_DETERRENT_TILT_AIM_INVERT` | `false` |
+| PID aim | `CAT_DETERRENT_AIM_PID` | `true` |
+| Pan P / I / D | `CAT_DETERRENT_AIM_KP_PAN`, `KI_PAN`, `KD_PAN` | 28, 1.2, 10 |
+| Motion lead | `CAT_DETERRENT_AIM_LEAD_S` | 0.15 s |
+| Max step (near / far) | `CAT_DETERRENT_AIM_MAX_STEP`, `MAX_STEP_FAR` | 3°, 6° |
+| Deadband | `CAT_DETERRENT_AIM_DEADBAND` | 0.10 |
+| YOLO while tracking | `CAT_DETERRENT_TRACK_DETECT_WHILE_TRACK` | 2 frames |
+
+### Following a moving cat
+
+- **Optical flow / MOSSE** (`fast_track = auto`) updates the bbox every control frame between YOLO runs.
+- **PID + lead** in `[aim]`: D damps overshoot; I removes steady offset; `lead_s` aims ahead of bbox velocity.
+- **`track_detect_while_track`** runs sync YOLO more often while a cat is already locked (every N control frames).
+- Cat still outruns the rig: raise `max_step_far_deg` or `kp_*`, or `control_fps`. Servos oscillate: lower `kp_*` or raise `kd_*`.
 
 ### Idle search (no cat)
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import time
 
-from control.aim_mapper import AimError, error_from_detection, proportional_step
+from control.aim_mapper import AimError, AimPidState, aim_step, error_from_detection
 from control.config import (
     LOST_TARGET_S,
     SEARCH_ARRIVE_DEG,
@@ -52,6 +52,7 @@ class ClosedLoopTracker:
         self._last_target_time: float | None = None
         self._searching = False
         self._had_target_last_frame = False
+        self._aim_state = AimPidState()
 
         use_search = SEARCH_ENABLED if search_enabled is None else search_enabled
         self._search: PanTiltSearch | CoverageSearch | None = None
@@ -174,6 +175,7 @@ class ClosedLoopTracker:
         if detection is None:
             self._on_target = False
             self._last_error = None
+            self._aim_state.reset()
             if self._had_target_last_frame and self._search is not None:
                 self._search.reset()
             self._had_target_last_frame = False
@@ -189,8 +191,12 @@ class ClosedLoopTracker:
         err = error_from_detection(detection, frame_width, frame_height)
         self._last_error = err
 
-        new_pan, new_tilt, self._on_target = proportional_step(
-            err, self._servos.pan, self._servos.tilt
+        new_pan, new_tilt, self._on_target = aim_step(
+            err,
+            self._servos.pan,
+            self._servos.tilt,
+            self._aim_state,
+            now=now,
         )
 
         if self._on_target:

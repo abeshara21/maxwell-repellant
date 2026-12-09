@@ -27,8 +27,20 @@ def _bool_env(key: str, default: bool) -> bool:
 AIM_KP_PAN = _float_env("CAT_DETERRENT_AIM_KP_PAN", 20.0)
 AIM_KP_TILT = _float_env("CAT_DETERRENT_AIM_KP_TILT", 20.0)
 
-AIM_MAX_STEP_DEG = _float_env("CAT_DETERRENT_AIM_MAX_STEP", 2.0)
-AIM_DEADBAND = _float_env("CAT_DETERRENT_AIM_DEADBAND", 0.15)
+AIM_MAX_STEP_DEG = _float_env("CAT_DETERRENT_AIM_MAX_STEP", 3.0)
+AIM_MAX_STEP_FAR_DEG = _float_env("CAT_DETERRENT_AIM_MAX_STEP_FAR", 6.0)
+# Extra °/frame per unit normalized error (scales with how far cat is from center).
+AIM_STEP_ERROR_GAIN = _float_env("CAT_DETERRENT_AIM_STEP_ERROR_GAIN", 4.0)
+AIM_DEADBAND = _float_env("CAT_DETERRENT_AIM_DEADBAND", 0.10)
+
+AIM_PID_ENABLED = _bool_env("CAT_DETERRENT_AIM_PID", True)
+AIM_KI_PAN = _float_env("CAT_DETERRENT_AIM_KI_PAN", 1.2)
+AIM_KI_TILT = _float_env("CAT_DETERRENT_AIM_KI_TILT", 1.2)
+AIM_KD_PAN = _float_env("CAT_DETERRENT_AIM_KD_PAN", 10.0)
+AIM_KD_TILT = _float_env("CAT_DETERRENT_AIM_KD_TILT", 10.0)
+AIM_INTEGRAL_CLAMP = _float_env("CAT_DETERRENT_AIM_INTEGRAL_CLAMP", 0.12)
+# Seconds of bbox motion to lead the aim point (compensate servo/latency).
+AIM_LEAD_S = _float_env("CAT_DETERRENT_AIM_LEAD_S", 0.15)
 
 # Match mechanical mounting (manual_control pan left/right were swapped on rig)
 PAN_AIM_INVERT = _bool_env("CAT_DETERRENT_PAN_AIM_INVERT", True)

@@ -22,7 +22,9 @@ from control.config import (
     AIM_DEADBAND,
     AIM_KP_PAN,
     AIM_KP_TILT,
+    AIM_LEAD_S,
     AIM_MAX_STEP_DEG,
+    AIM_PID_ENABLED,
     LOST_TARGET_S,
     PAN_AIM_INVERT,
     SEARCH_DWELL_S,
@@ -67,6 +69,7 @@ from vision.config import (
     ASYNC_DETECT_MAX_AGE_STEADY_S,
     ASYNC_SUBMIT_EVERY_FRAMES,
     TRACK_DETECT_EVERY_N_FRAMES,
+    TRACK_DETECT_EVERY_WHILE_TRACKING,
     TRACK_DETECT_SOURCE,
     YOLO_MODEL_NAME,
 )
@@ -321,9 +324,10 @@ def main(argv: list[str] | None = None) -> int:
     control_period = 1.0 / max(1, control_fps)
     preview_period = 1.0 / max(1, args.preview_fps)
 
+    aim_mode = "PID+lead" if AIM_PID_ENABLED else "P"
     print(
-        f"aim: Kp pan={AIM_KP_PAN} tilt={AIM_KP_TILT} "
-        f"max_step={AIM_MAX_STEP_DEG}° deadband={AIM_DEADBAND} "
+        f"aim: {aim_mode} Kp pan={AIM_KP_PAN} tilt={AIM_KP_TILT} "
+        f"max_step={AIM_MAX_STEP_DEG}° deadband={AIM_DEADBAND} lead={AIM_LEAD_S}s "
         f"invert pan={PAN_AIM_INVERT} tilt={TILT_AIM_INVERT}"
     )
     async_note = ""
@@ -478,6 +482,7 @@ def main(argv: list[str] | None = None) -> int:
     last_preview_ts = 0.0
     log_every = TRACK_DETECT_EVERY_N_FRAMES * 5
     prev_searching = False
+    had_target_last_loop = False
     stale_cat_drop_count = 0
 
     try:
@@ -491,6 +496,11 @@ def main(argv: list[str] | None = None) -> int:
             async_overlay: list[Detection] | None = None
             init_frame = None
             ran_inference = False
+            detect_every = (
+                TRACK_DETECT_EVERY_WHILE_TRACKING
+                if had_target_last_loop
+                else TRACK_DETECT_EVERY_N_FRAMES
+            )
             if async_det is not None:
                 if frame_index % ASYNC_SUBMIT_EVERY_FRAMES == 0:
                     main_ring[frame_index] = frame.copy()
@@ -529,13 +539,13 @@ def main(argv: list[str] | None = None) -> int:
                                     snap.frame_id,
                                     prev_searching,
                                 )
-                # Async alone misses cats on a slow Pi; sync on the live frame while scanning.
-                if prev_searching and frame_index % TRACK_DETECT_EVERY_N_FRAMES == 0:
+                # Sync on live frame while scanning or chasing a moving cat.
+                if frame_index % detect_every == 0 and (prev_searching or had_target_last_loop):
                     ran_inference = True
                     async_overlay = None
                     init_frame = frame
             else:
-                ran_inference = frame_index % TRACK_DETECT_EVERY_N_FRAMES == 0
+                ran_inference = frame_index % detect_every == 0
             aim_raw, yolo_best, yolo_overlay = _resolve_aim_detection(
                 frame_bgr=frame,
                 frame_w=frame_w,
@@ -573,6 +583,7 @@ def main(argv: list[str] | None = None) -> int:
 
             tracker.update(best, frame_w, frame_h)
             prev_searching = tracker.searching
+            had_target_last_loop = best is not None
 
             if pump_gate is not None:
                 pump_gate.tick(
