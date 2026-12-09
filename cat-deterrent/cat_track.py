@@ -62,7 +62,9 @@ from vision.config import (
     FAST_TRACK_MODE,
     PREVIEW_FPS,
     ASYNC_DETECT,
-    ASYNC_DETECT_MAX_AGE_S,
+    ASYNC_DETECT_HIT_MAX_AGE_S,
+    ASYNC_DETECT_MAX_AGE_SEARCH_S,
+    ASYNC_DETECT_MAX_AGE_STEADY_S,
     ASYNC_SUBMIT_EVERY_FRAMES,
     TRACK_DETECT_EVERY_N_FRAMES,
     TRACK_DETECT_SOURCE,
@@ -163,6 +165,11 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help="Disable background capture thread (debug)",
     )
+    parser.add_argument(
+        "--sync-detect",
+        action="store_true",
+        help="Run YOLO on the control thread (debug; disables async_detect)",
+    )
     parser.add_argument("--conf", type=float, default=DETECTION_CONFIDENCE)
     parser.add_argument(
         "--detector",
@@ -220,6 +227,13 @@ def _scale_lores_detections(
         )
         for d in detections
     ]
+
+
+def _accept_async_snap(snap, age_s: float, *, searching: bool) -> bool:
+    if snap.detections and age_s <= ASYNC_DETECT_HIT_MAX_AGE_S:
+        return True
+    limit = ASYNC_DETECT_MAX_AGE_SEARCH_S if searching else ASYNC_DETECT_MAX_AGE_STEADY_S
+    return age_s <= limit
 
 
 def _inference_frame(
@@ -313,9 +327,12 @@ def main(argv: list[str] | None = None) -> int:
         f"invert pan={PAN_AIM_INVERT} tilt={TILT_AIM_INVERT}"
     )
     async_note = ""
-    if ASYNC_DETECT and not args.mock:
+    use_async = ASYNC_DETECT and not args.mock and not args.sync_detect
+    if use_async:
         async_note = (
-            f"async detect max_age={ASYNC_DETECT_MAX_AGE_S}s submit/={ASYNC_SUBMIT_EVERY_FRAMES}"
+            f"async detect search_age={ASYNC_DETECT_MAX_AGE_SEARCH_S}s "
+            f"steady={ASYNC_DETECT_MAX_AGE_STEADY_S}s "
+            f"hit<={ASYNC_DETECT_HIT_MAX_AGE_S}s submit/={ASYNC_SUBMIT_EVERY_FRAMES}"
         )
     else:
         async_note = f"detect every {TRACK_DETECT_EVERY_N_FRAMES} frame(s)"
@@ -397,7 +414,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"detector backend: {detector.backend}")
 
     async_det: AsyncDetector | None = None
-    if ASYNC_DETECT and not args.mock:
+    if use_async:
         async_det = AsyncDetector(detector, main_width=frame_w, main_height=frame_h)
 
     fast = BboxFastTracker()
@@ -457,6 +474,8 @@ def main(argv: list[str] | None = None) -> int:
     yolo_confirmed_cat = False
     last_preview_ts = 0.0
     log_every = TRACK_DETECT_EVERY_N_FRAMES * 5
+    prev_searching = False
+    stale_cat_drop_count = 0
 
     try:
         while running:
@@ -489,17 +508,21 @@ def main(argv: list[str] | None = None) -> int:
                 snap = async_det.poll()
                 if snap is not None:
                     age_s = time.monotonic() - snap.captured_mono
-                    if age_s <= ASYNC_DETECT_MAX_AGE_S:
+                    if _accept_async_snap(snap, age_s, searching=prev_searching):
                         ran_inference = True
                         async_overlay = snap.detections
                         init_frame = main_ring.get(snap.frame_id)
-                    elif snap.detections:
-                        logger.debug(
-                            "dropped stale detect age=%.2fs frame_id=%d (max %.2fs)",
-                            age_s,
-                            snap.frame_id,
-                            ASYNC_DETECT_MAX_AGE_S,
-                        )
+                    else:
+                        if snap.detections:
+                            stale_cat_drop_count += 1
+                            if stale_cat_drop_count <= 3 or stale_cat_drop_count % 20 == 0:
+                                logger.info(
+                                    "dropped stale cat hit age=%.2fs frame_id=%d "
+                                    "(search=%s)",
+                                    age_s,
+                                    snap.frame_id,
+                                    prev_searching,
+                                )
             else:
                 ran_inference = frame_index % TRACK_DETECT_EVERY_N_FRAMES == 0
             aim_raw, yolo_best, yolo_overlay = _resolve_aim_detection(
@@ -538,6 +561,7 @@ def main(argv: list[str] | None = None) -> int:
             hold_active = held is not None and not held.fresh
 
             tracker.update(best, frame_w, frame_h)
+            prev_searching = tracker.searching
 
             if pump_gate is not None:
                 pump_gate.tick(

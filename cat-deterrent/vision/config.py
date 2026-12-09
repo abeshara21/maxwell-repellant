@@ -71,7 +71,19 @@ def _bool_env(key: str, default: bool) -> bool:
 
 # YOLO on a background thread so the servo loop does not freeze during inference.
 ASYNC_DETECT = _bool_env("CAT_DETERRENT_ASYNC_DETECT", True)
-ASYNC_DETECT_MAX_AGE_S = float(os.environ.get("CAT_DETERRENT_ASYNC_MAX_AGE_S", "0.28"))
+# Legacy alias: max age while idle search is slewing (tight).
+ASYNC_DETECT_MAX_AGE_S = float(os.environ.get("CAT_DETERRENT_ASYNC_MAX_AGE_S", "0.5"))
+ASYNC_DETECT_MAX_AGE_SEARCH_S = float(
+    os.environ.get("CAT_DETERRENT_ASYNC_MAX_AGE_SEARCH_S", str(ASYNC_DETECT_MAX_AGE_S))
+)
+# Looser limit when not searching (rig pointed at scene; Pi infer often >0.3s).
+ASYNC_DETECT_MAX_AGE_STEADY_S = float(
+    os.environ.get("CAT_DETERRENT_ASYNC_MAX_AGE_STEADY_S", "1.25")
+)
+# Always honour a cat hit younger than this (avoids dropping every result on a slow Pi).
+ASYNC_DETECT_HIT_MAX_AGE_S = float(
+    os.environ.get("CAT_DETERRENT_ASYNC_HIT_MAX_AGE_S", "1.5")
+)
 ASYNC_SUBMIT_EVERY_FRAMES = max(
     1, int(os.environ.get("CAT_DETERRENT_ASYNC_SUBMIT_EVERY", "1"))
 )
