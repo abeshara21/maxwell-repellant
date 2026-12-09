@@ -70,7 +70,8 @@ def _bool_env(key: str, default: bool) -> bool:
 
 
 # YOLO on a background thread so the servo loop does not freeze during inference.
-ASYNC_DETECT = _bool_env("CAT_DETERRENT_ASYNC_DETECT", True)
+# Default off: sync detect matches a steady bench test; enable for smoother scan + hybrid sync.
+ASYNC_DETECT = _bool_env("CAT_DETERRENT_ASYNC_DETECT", False)
 # Legacy alias: max age while idle search is slewing (tight).
 ASYNC_DETECT_MAX_AGE_S = float(os.environ.get("CAT_DETERRENT_ASYNC_MAX_AGE_S", "0.5"))
 ASYNC_DETECT_MAX_AGE_SEARCH_S = float(

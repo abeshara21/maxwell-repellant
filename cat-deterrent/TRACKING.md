@@ -70,7 +70,9 @@ Disable search: `python cat_track.py --no-search` or `CAT_DETERRENT_SEARCH_ENABL
 
 **`pattern = coverage`** (default) is a continuous lawnmower. Tilt rows are spaced from the camera vertical field of view (`coverage_vfov`, `coverage_overlap`) so the whole servo range is actually seen, rows run center-out, and pan slows near the middle of the limits (where a cat is more likely). `dwell_s` is not used. `square`, `spiral`, and `sweep` still slew waypoint to waypoint; lower `SEARCH_MAX_STEP` and `SEARCH_DWELL_S` to smooth those.
 
-YOLO runs on a **background thread** when `async_detect = true`, so the scan does not freeze while the model runs. **Empty** async results only affect the tracker while **SEARCH** is active — not while you are locked on a cat — so intermittent misses do not drop optical flow. `--no-search` and `--sync-detect` both use **sync** inference (same as a working bench test). Use `yolox_size = 416` on Pi if infer latency is high.
+**Default `async_detect = false`** — sync YOLO every `track_detect_every` control frames (same behaviour as `--sync-detect`). That is the reliable setting on the Pi.
+
+With **`async_detect = true`**, inference runs on a background thread between those sync frames so the scan stays smoother; while **SEARCH** is active the loop still runs **sync** YOLO every `track_detect_every` frames on the **live** frame (async alone is too slow to catch cats). Empty async results do not clear the tracker while locked on a target. `--no-search` always uses sync.
 
 ### Detection hold (avoid search “skipping over” the cat)
 

@@ -334,8 +334,7 @@ def main(argv: list[str] | None = None) -> int:
         print("note: --no-search uses sync detect (async empty results break lock-on)")
     if use_async:
         async_note = (
-            f"async detect search_age={ASYNC_DETECT_MAX_AGE_SEARCH_S}s "
-            f"steady={ASYNC_DETECT_MAX_AGE_STEADY_S}s "
+            f"async detect + sync every {TRACK_DETECT_EVERY_N_FRAMES} frame(s) while SEARCH; "
             f"hit<={ASYNC_DETECT_HIT_MAX_AGE_S}s submit/={ASYNC_SUBMIT_EVERY_FRAMES}"
         )
     else:
@@ -530,6 +529,11 @@ def main(argv: list[str] | None = None) -> int:
                                     snap.frame_id,
                                     prev_searching,
                                 )
+                # Async alone misses cats on a slow Pi; sync on the live frame while scanning.
+                if prev_searching and frame_index % TRACK_DETECT_EVERY_N_FRAMES == 0:
+                    ran_inference = True
+                    async_overlay = None
+                    init_frame = frame
             else:
                 ran_inference = frame_index % TRACK_DETECT_EVERY_N_FRAMES == 0
             aim_raw, yolo_best, yolo_overlay = _resolve_aim_detection(
