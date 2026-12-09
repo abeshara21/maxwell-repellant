@@ -72,6 +72,8 @@ from vision.detector import CatDetector
 from vision.preview_web import PreviewWebServer
 from vision.types import Detection, pick_best_cat
 
+logger = logging.getLogger(__name__)
+
 
 def _configure_logging(verbose: bool) -> None:
     level = logging.DEBUG if verbose else logging.INFO
