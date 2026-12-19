@@ -24,13 +24,11 @@ from vision.config import (
     IMX500_POSTPROCESS,
     IMX500_PRESERVE_ASPECT,
 )
+from vision.imx500_models import resolve_imx500_model
 from vision.imx500_parse import Imx500ParseOptions, imx500_available, parse_imx500_metadata
 from vision.types import Detection
 
 logger = logging.getLogger(__name__)
-
-_DEFAULT_MODEL = Path("/usr/share/imx500-models/imx500_network_yolov8n_pp.rpk")
-
 
 class Imx500CameraStream:
     """Main BGR stream with per-frame cat detections from the IMX500 NPU."""
@@ -65,12 +63,10 @@ class Imx500CameraStream:
         return self._backend == "imx500"
 
     def _resolve_model(self, model_path: Path | None) -> Path:
-        if model_path is not None:
+        if model_path is not None and model_path.is_file():
             return model_path
-        env = IMX500_MODEL_PATH.strip()
-        if env:
-            return Path(env)
-        return _DEFAULT_MODEL
+        configured = str(model_path) if model_path is not None else IMX500_MODEL_PATH
+        return resolve_imx500_model(configured)
 
     def _open(self, model_path: Path | None) -> None:
         if self.video_file is not None or self._use_mock or not get_platform().on_raspberry_pi:
@@ -89,8 +85,7 @@ class Imx500CameraStream:
         from picamera2.devices.imx500 import NetworkIntrinsics
 
         rpk = self._resolve_model(model_path)
-        if not rpk.is_file():
-            raise FileNotFoundError(f"IMX500 model not found: {rpk}")
+        logger.info("imx500 model file: %s", rpk)
 
         self._imx500 = IMX500(str(rpk))
         intrinsics = self._imx500.network_intrinsics
@@ -104,8 +99,11 @@ class Imx500CameraStream:
             intrinsics.bbox_normalization = True
         if IMX500_BBOX_ORDER in ("xy", "yx"):
             intrinsics.bbox_order = IMX500_BBOX_ORDER
-        if IMX500_POSTPROCESS in ("", "nanodet"):
-            intrinsics.postprocess = IMX500_POSTPROCESS or ""
+        postprocess = IMX500_POSTPROCESS
+        if not postprocess and "nanodet" in rpk.name.lower():
+            postprocess = "nanodet"
+        if postprocess in ("", "nanodet"):
+            intrinsics.postprocess = postprocess or ""
         intrinsics.preserve_aspect_ratio = IMX500_PRESERVE_ASPECT
         if getattr(intrinsics, "ignore_dash_labels", None) is not False:
             intrinsics.ignore_dash_labels = True
