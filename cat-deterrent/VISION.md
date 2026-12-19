@@ -32,10 +32,48 @@ First boot with a new model can take a few minutes while firmware is cached. In 
 ```ini
 [vision]
 detector = imx500
-imx500_model = /usr/share/imx500-models/imx500_network_yolov8n_pp.rpk
+imx500_model = /usr/share/imx500-models/imx500_network_yolo11n_pp.rpk
 ```
 
-Other `.rpk` files live in `/usr/share/imx500-models/` (YOLO11n, MobileNet SSD, etc.). YOLOv8n PP models need `imx500_bbox_norm = true` and `imx500_bbox_order = xy` (already set in the default ini).
+All prebuilt `.rpk` files: `ls /usr/share/imx500-models/` (install with `sudo apt install imx500-models`).
+
+#### Which IMX500 model for cats?
+
+| Model (PP) | COCO mAP (approx.) | Cat / small objects | Notes |
+|------------|-------------------|---------------------|--------|
+| **yolo11n_pp** | **0.37** | Best of the apt set | **Default** — use this first |
+| nanodet_plus_416_pp | 0.32 | Often better on small / partial cats | Set `imx500_postprocess = nanodet`, leave bbox norm/order empty |
+| yolov8n_pp | 0.28 | Weaker than 11n | Older; may miss lounging cats |
+| ssd_mobilenetv2_pp | 0.22 | Weakest COCO | Not recommended for cats |
+| efficientdet_lite0_pp | 0.25 | Mediocre | Rarely best for cats |
+
+YOLO PP models: leave `imx500_bbox_norm` / `imx500_bbox_order` **empty** (auto) or use `true` + `xy`.  
+Nanodet: `imx500_postprocess = nanodet`.
+
+**Try YOLO11n on the Pi** (after `git pull`):
+
+```bash
+ls /usr/share/imx500-models/imx500_network_yolo11n_pp.rpk
+python tools/imx500_probe.py 60   # point at cat — look for cat@...
+```
+
+If on-sensor models still miss your cat (distance, lighting, pose), use **CPU YOLOX** on the same AI Camera (no NPU infer, but often better cat recall on Pi 4):
+
+```ini
+[camera]
+kind = standard
+
+[vision]
+detector = opencv
+yolox_size = 416
+det_conf = 0.35
+fast_track = auto
+track_detect_every = 2
+```
+
+Restart `cat_track.py`. Slower while scanning than IMX500, but OpenCV YOLOX can be more reliable on cats in practice. You can switch back to `detector = imx500` anytime.
+
+**Long term:** train a **cat-only** (or pet) model and package it with Sony’s `imx500-package` tools — then only “cat” runs on the sensor (fewer misses, no COCO confusion with tv/bicycle).
 
 Test with the vendor demo (optional):
 
