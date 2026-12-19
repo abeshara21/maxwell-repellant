@@ -31,9 +31,19 @@ IMX500_MODEL_PATH = os.environ.get(
     "CAT_DETERRENT_IMX500_MODEL",
     "/usr/share/imx500-models/imx500_network_yolov8n_pp.rpk",
 )
-IMX500_BBOX_NORMALIZATION = _bool_env("CAT_DETERRENT_IMX500_BBOX_NORM", True)
-_imx_order = os.environ.get("CAT_DETERRENT_IMX500_BBOX_ORDER", "xy").strip().lower()
-IMX500_BBOX_ORDER = _imx_order if _imx_order in ("xy", "yx") else "xy"
+def _optional_bool_env(key: str) -> bool | None:
+    raw = os.environ.get(key, "").strip().lower()
+    if not raw:
+        return None
+    if raw in ("0", "false", "no", "off"):
+        return False
+    return raw in ("1", "true", "yes", "on")
+
+
+IMX500_BBOX_NORMALIZATION = _optional_bool_env("CAT_DETERRENT_IMX500_BBOX_NORM")
+
+_imx_order = os.environ.get("CAT_DETERRENT_IMX500_BBOX_ORDER", "").strip().lower()
+IMX500_BBOX_ORDER: str | None = _imx_order if _imx_order in ("xy", "yx") else None
 IMX500_POSTPROCESS = os.environ.get("CAT_DETERRENT_IMX500_POSTPROCESS", "").strip().lower()
 IMX500_PRESERVE_ASPECT = _bool_env("CAT_DETERRENT_IMX500_PRESERVE_ASPECT", True)
 IMX500_CATS_ONLY = _bool_env("CAT_DETERRENT_IMX500_CATS_ONLY", True)

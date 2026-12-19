@@ -24,7 +24,7 @@ from vision.config import (
     IMX500_POSTPROCESS,
     IMX500_PRESERVE_ASPECT,
 )
-from vision.imx500_models import resolve_imx500_model
+from vision.imx500_models import model_parse_hints, resolve_imx500_model
 from vision.imx500_parse import (
     Imx500ParseOptions,
     _cat_class_indices,
@@ -100,11 +100,18 @@ class Imx500CameraStream:
         elif getattr(intrinsics, "task", "") != "object detection":
             raise RuntimeError(f"IMX500 model is not object detection (task={intrinsics.task!r})")
 
-        if IMX500_BBOX_NORMALIZATION:
-            intrinsics.bbox_normalization = True
-        if IMX500_BBOX_ORDER in ("xy", "yx"):
+        hints = model_parse_hints(rpk)
+        if IMX500_BBOX_NORMALIZATION is not None:
+            intrinsics.bbox_normalization = IMX500_BBOX_NORMALIZATION
+        elif hints.get("bbox_normalization") is not None:
+            intrinsics.bbox_normalization = bool(hints["bbox_normalization"])
+        if IMX500_BBOX_ORDER:
             intrinsics.bbox_order = IMX500_BBOX_ORDER
+        elif hints.get("bbox_order"):
+            intrinsics.bbox_order = str(hints["bbox_order"])
         postprocess = IMX500_POSTPROCESS
+        if not postprocess and hints.get("postprocess"):
+            postprocess = str(hints["postprocess"])
         if not postprocess and "nanodet" in rpk.name.lower():
             postprocess = "nanodet"
         if postprocess in ("", "nanodet"):
@@ -139,10 +146,10 @@ class Imx500CameraStream:
         controls = _picam_controls(self.fps)
         buffer_count = max(1, CAMERA_BUFFER_COUNT)
         pix_fmt = os.environ.get("CAT_DETERRENT_PIX_FMT", "RGB888").upper()
-        config = self._picam.create_video_configuration(
+        config = self._picam.create_preview_configuration(
             main={"size": (self.width, self.height), "format": pix_fmt},
             controls=controls,
-            buffer_count=buffer_count,
+            buffer_count=max(buffer_count, 4),
         )
         self._picam.configure(config)
         self._picam.start()
