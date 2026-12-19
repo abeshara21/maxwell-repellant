@@ -48,8 +48,13 @@ Legacy reference — env names loaded from the INI:
 | Deadband | `CAT_DETERRENT_AIM_DEADBAND` | 0.10 |
 | YOLO while tracking | `CAT_DETERRENT_TRACK_DETECT_WHILE_TRACK` | 2 frames |
 
+### Raspberry Pi AI Camera (IMX500)
+
+Set **`detector = imx500`** in the ini (see [VISION.md](VISION.md)). `cat_track` reads cat boxes from **capture metadata** each frame — no CPU YOLO, no `async_detect`. Use **`search.pattern = smooth`** for continuous lawnmower scan with faster edge slew.
+
 ### Following a moving cat
 
+- **IMX500:** bbox every frame from the sensor; set `fast_track = off` unless you want extra flow smoothing.
 - **Optical flow / MOSSE** (`fast_track = auto`) updates the bbox every control frame between YOLO runs.
 - **PID + lead** in `[aim]`: D damps overshoot; I removes steady offset; `lead_s` aims ahead of bbox velocity.
 - **`track_detect_while_track`** runs sync YOLO more often while a cat is already locked (every N control frames).

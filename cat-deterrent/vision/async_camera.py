@@ -10,18 +10,23 @@ import cv2
 import numpy as np
 
 from vision.camera import CameraStream
+from vision.imx500_camera import Imx500CameraStream
+from vision.types import Detection
 
 logger = logging.getLogger(__name__)
+
+CameraLike = CameraStream | Imx500CameraStream
 
 
 class AsyncCameraStream:
     """Non-blocking latest-frame access over CameraStream.capture_raw()."""
 
-    def __init__(self, camera: CameraStream) -> None:
+    def __init__(self, camera: CameraLike) -> None:
         self._camera = camera
         self._lock = threading.Lock()
         self._main: np.ndarray | None = None
         self._lores: np.ndarray | None = None
+        self._detections: list[Detection] = []
         self._main_ts = 0.0
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="async-camera", daemon=True)
@@ -52,9 +57,13 @@ class AsyncCameraStream:
         while not self._stop.is_set():
             ok, main, lores = self._camera.capture_raw()
             if ok:
+                dets: list[Detection] = []
+                if isinstance(self._camera, Imx500CameraStream):
+                    dets = self._camera.pop_detections()
                 with self._lock:
                     self._main = main
                     self._lores = lores
+                    self._detections = dets
                     self._main_ts = time.monotonic()
             else:
                 time.sleep(0.01)
@@ -66,6 +75,15 @@ class AsyncCameraStream:
                 blank = np.zeros((self.height, self.width, 3), dtype=np.uint8)
                 return False, blank, 0.0
             return True, self._main.copy(), self._main_ts
+
+    def read_latest_with_detections(
+        self,
+    ) -> tuple[bool, np.ndarray, float, list[Detection]]:
+        with self._lock:
+            if self._main is None:
+                blank = np.zeros((self.height, self.width, 3), dtype=np.uint8)
+                return False, blank, 0.0, []
+            return True, self._main.copy(), self._main_ts, list(self._detections)
 
     def read_detect_frame(self) -> tuple[bool, np.ndarray]:
         """Lores BGR for detector, or resized main if no lores slot."""

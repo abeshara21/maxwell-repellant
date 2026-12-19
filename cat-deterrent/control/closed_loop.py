@@ -58,6 +58,8 @@ class ClosedLoopTracker:
         self._search: PanTiltSearch | CoverageSearch | None = None
         if use_search:
             pattern = SEARCH_PATTERN.strip().lower()
+            if pattern == "smooth":
+                pattern = "coverage"
             if pattern in ("coverage", "raster", "koopman"):
                 self._search = CoverageSearch(
                     pan_min=PAN_MIN,

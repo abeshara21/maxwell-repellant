@@ -93,7 +93,7 @@ def _capabilities_for(profile: PlatformProfile, model: str, on_pi: bool) -> Plat
             board_model=model or "unknown",
             on_raspberry_pi=on_pi,
             camera_stack="picamera2",
-            suggested_detector="yolov8n_or_larger",
+            suggested_detector="imx500_ai_camera_or_yolov8n",
             detector_input_size=640,
         )
     return PlatformCapabilities(

@@ -18,6 +18,41 @@ sudo apt install -y python3-picamera2 libcamera-apps
 cd ~/maxwell-repellant/cat-deterrent
 ```
 
+### Raspberry Pi AI Camera (IMX500) on Pi 4 / 5
+
+Object detection runs **on the camera sensor**, not the Pi CPU. Recommended for **`cat_track`** (every-frame boxes while panning).
+
+```bash
+sudo apt update
+sudo apt install -y imx500-all python3-picamera2 python3-opencv python3-munkres
+```
+
+First boot with a new model can take a few minutes while firmware is cached. In [`cat_deterrent.ini`](cat_deterrent.ini):
+
+```ini
+[vision]
+detector = imx500
+imx500_model = /usr/share/imx500-models/imx500_network_yolov8n_pp.rpk
+```
+
+Other `.rpk` files live in `/usr/share/imx500-models/` (YOLO11n, MobileNet SSD, etc.). YOLOv8n PP models need `imx500_bbox_norm = true` and `imx500_bbox_order = xy` (already set in the default ini).
+
+Test with the vendor demo (optional):
+
+```bash
+git clone https://github.com/raspberrypi/picamera2.git
+cd picamera2/examples/imx500
+python imx500_object_detection_demo.py --model /usr/share/imx500-models/imx500_network_yolov8n_pp.rpk --bbox-normalization --bbox-order xy -r
+```
+
+Then run tracking:
+
+```bash
+python cat_track.py --preview-web
+```
+
+Logs should show `imx500 on-sensor infer every frame` and `detector backend: imx500`.
+
 **CSI camera + venv:** `apt` installs `picamera2` for **system** Python. Use either:
 
 ```bash

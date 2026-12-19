@@ -18,7 +18,7 @@ from vision.types import Detection
 
 logger = logging.getLogger(__name__)
 
-DetectorBackend = Literal["auto", "opencv", "yolo"]
+DetectorBackend = Literal["auto", "opencv", "yolo", "imx500"]
 
 
 def _ultralytics_available() -> bool:
@@ -31,7 +31,16 @@ def _ultralytics_available() -> bool:
 
 
 def _resolve_backend(requested: str) -> str:
+    if requested == "imx500":
+        return "imx500"
     if requested == "auto":
+        try:
+            from vision.config import IMX500_ENABLED
+
+            if IMX500_ENABLED:
+                return "imx500"
+        except Exception:
+            pass
         if _ultralytics_available():
             return "yolo"
         return "opencv"
@@ -41,6 +50,17 @@ def _resolve_backend(requested: str) -> str:
             "Use opencv (default) or pip install -r requirements-vision-yolo.txt"
         )
     return requested
+
+
+class _Imx500Backend:
+    """Inference runs on the AI Camera; cat_track reads boxes from capture metadata."""
+
+    def __init__(self, confidence: float) -> None:
+        self.confidence = confidence
+        logger.info("CatDetector imx500 (on-sensor); confidence threshold %.2f", confidence)
+
+    def detect(self, frame_bgr) -> list[Detection]:
+        return []
 
 
 class _YoloBackend:
@@ -117,7 +137,10 @@ class CatDetector:
             return
 
         resolved = _resolve_backend((backend or DETECTOR_BACKEND).lower())
-        if resolved == "yolo":
+        if resolved == "imx500":
+            self._impl = _Imx500Backend(confidence)
+            self._backend = "imx500"
+        elif resolved == "yolo":
             self._impl = _YoloBackend(
                 confidence, model_name, get_platform().detector_input_size
             )

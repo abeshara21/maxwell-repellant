@@ -51,7 +51,8 @@ from vision.async_camera import AsyncCameraStream
 from vision.async_detector import AsyncDetector
 from vision.bbox_fast_tracker import BboxFastTracker
 from vision.bbox_scale import scale_detection
-from vision.camera import CameraStream
+from vision.camera_factory import open_camera_stream
+from vision.imx500_camera import Imx500CameraStream
 from vision.config import (
     CAMERA_FPS,
     CAMERA_HEIGHT,
@@ -61,6 +62,8 @@ from vision.config import (
     CONTROL_FPS,
     DETECTION_CONFIDENCE,
     DETECTOR_BACKEND,
+    IMX500_ENABLED,
+    IMX500_MODEL_PATH,
     FAST_TRACK_MODE,
     PREVIEW_FPS,
     ASYNC_DETECT,
@@ -176,8 +179,10 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--conf", type=float, default=DETECTION_CONFIDENCE)
     parser.add_argument(
         "--detector",
-        choices=("auto", "opencv", "yolo"),
-        default=DETECTOR_BACKEND if DETECTOR_BACKEND in ("auto", "opencv", "yolo") else "auto",
+        choices=("auto", "opencv", "yolo", "imx500"),
+        default=DETECTOR_BACKEND
+        if DETECTOR_BACKEND in ("auto", "opencv", "yolo", "imx500")
+        else "auto",
     )
     parser.add_argument("--model", default=YOLO_MODEL_NAME)
     parser.add_argument("--width", type=int, default=CAMERA_WIDTH)
@@ -330,9 +335,14 @@ def main(argv: list[str] | None = None) -> int:
         f"max_step={AIM_MAX_STEP_DEG}° deadband={AIM_DEADBAND} lead={AIM_LEAD_S}s "
         f"invert pan={PAN_AIM_INVERT} tilt={TILT_AIM_INVERT}"
     )
+    use_imx500 = IMX500_ENABLED and not args.mock
     async_note = ""
     use_async = (
-        ASYNC_DETECT and not args.mock and not args.sync_detect and not args.no_search
+        ASYNC_DETECT
+        and not use_imx500
+        and not args.mock
+        and not args.sync_detect
+        and not args.no_search
     )
     if args.no_search and ASYNC_DETECT and not args.mock and not args.sync_detect:
         print("note: --no-search uses sync detect (async empty results break lock-on)")
@@ -341,8 +351,12 @@ def main(argv: list[str] | None = None) -> int:
             f"async detect + sync every {TRACK_DETECT_EVERY_N_FRAMES} frame(s) while SEARCH; "
             f"hit<={ASYNC_DETECT_HIT_MAX_AGE_S}s submit/={ASYNC_SUBMIT_EVERY_FRAMES}"
         )
+    elif use_imx500:
+        async_note = "imx500 on-sensor infer every frame"
     else:
         async_note = f"detect every {TRACK_DETECT_EVERY_N_FRAMES} frame(s)"
+    if use_imx500:
+        print(f"imx500: model={IMX500_MODEL_PATH}")
     print(
         f"latency: {async_note}, "
         f"source={TRACK_DETECT_SOURCE} @ {CAMERA_LORES_WIDTH}x{CAMERA_LORES_HEIGHT}, "
@@ -350,7 +364,8 @@ def main(argv: list[str] | None = None) -> int:
         f"preview {args.preview_fps} FPS"
     )
     if not args.no_search:
-        if SEARCH_PATTERN.strip().lower() in ("coverage", "raster", "koopman"):
+        pat = SEARCH_PATTERN.strip().lower()
+        if pat in ("coverage", "raster", "koopman", "smooth"):
             print(
                 f"search: {SEARCH_PATTERN} continuous, edge slew {SEARCH_MAX_STEP_DEG}°/frame "
                 f"(slower at pan center); pause {LOST_TARGET_S}s after last cat"
@@ -377,15 +392,15 @@ def main(argv: list[str] | None = None) -> int:
     print("Tune servo limits in hardware/config.py; test mech with manual_control.py first.")
     print("Ctrl+C to stop.")
 
-    base_cam = CameraStream(
+    base_cam = open_camera_stream(
         width=args.width,
         height=args.height,
         fps=args.fps,
         mock=args.mock,
         video_file=args.video_file,
-        dual_stream=True,
+        dual_stream=not use_imx500,
     )
-    camera: AsyncCameraStream | CameraStream = base_cam
+    camera: AsyncCameraStream | Imx500CameraStream = base_cam
     if not args.sync_camera:
         camera = AsyncCameraStream(base_cam)
 
@@ -400,11 +415,18 @@ def main(argv: list[str] | None = None) -> int:
         )
         return True, lores
 
-    def read_main() -> tuple[bool, object, float]:
+    def read_main() -> tuple[bool, object, float, list[Detection] | None]:
         if isinstance(camera, AsyncCameraStream):
-            return camera.read_latest()
-        ok, frame = camera.read()
-        return ok, frame, time.monotonic()
+            if use_imx500:
+                ok, frame, ts, dets = camera.read_latest_with_detections()
+                return ok, frame, ts, dets
+            ok, frame, ts = camera.read_latest()
+            return ok, frame, ts, None
+        if isinstance(base_cam, Imx500CameraStream):
+            ok, frame = base_cam.read()
+            return ok, frame, time.monotonic(), base_cam.pop_detections()
+        ok, frame = base_cam.read()
+        return ok, frame, time.monotonic(), None
 
     lores_w = base_cam.lores_width
     lores_h = base_cam.lores_height
@@ -469,7 +491,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Browser preview: http://<pi-ip>:{port}/")
 
     for _ in range(100):
-        ok, _, _ = read_main()
+        ok, _, _, _ = read_main()
         if ok:
             break
         time.sleep(0.02)
@@ -488,7 +510,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         while running:
             loop_start = time.monotonic()
-            ok, frame, _frame_ts = read_main()
+            ok, frame, _frame_ts, sensor_dets = read_main()
             if not ok:
                 time.sleep(0.02)
                 continue
@@ -501,7 +523,11 @@ def main(argv: list[str] | None = None) -> int:
                 if had_target_last_loop
                 else TRACK_DETECT_EVERY_N_FRAMES
             )
-            if async_det is not None:
+            if use_imx500:
+                ran_inference = True
+                async_overlay = sensor_dets if sensor_dets is not None else []
+                init_frame = frame
+            elif async_det is not None:
                 if frame_index % ASYNC_SUBMIT_EVERY_FRAMES == 0:
                     main_ring[frame_index] = frame.copy()
                     for old_id in list(main_ring):
@@ -568,7 +594,8 @@ def main(argv: list[str] | None = None) -> int:
                 yolo_confirmed_cat = False
 
             aim_trusted = aim_raw is not None and (
-                (fast.enabled and fast.last_source == "yolo")
+                (use_imx500 and ran_inference)
+                or (fast.enabled and fast.last_source == "yolo")
                 or (not fast.enabled and ran_inference)
             )
             pump_trusted = (not PUMP_REQUIRE_TRUSTED) or yolo_confirmed_cat

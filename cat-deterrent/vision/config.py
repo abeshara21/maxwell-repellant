@@ -9,13 +9,46 @@ from config.bootstrap import ensure_loaded
 
 ensure_loaded()
 
+
+def _bool_env(key: str, default: bool) -> bool:
+    raw = os.environ.get(key, "").strip().lower()
+    if not raw:
+        return default
+    return raw in ("1", "true", "yes", "on")
+
+
 # COCO class id for "cat" in YOLO pretrained models
 COCO_CAT_CLASS_ID = 15
 # MobileNet-SSD (VOC) class index for "cat"
 VOC_MOBILENET_CAT_CLASS_ID = 8
 
-# auto | opencv | yolo  — opencv avoids multi-hundred-MB PyTorch on the Pi
+# auto | opencv | yolo | imx500  — imx500 = Raspberry Pi AI Camera (on-sensor infer)
 DETECTOR_BACKEND = os.environ.get("CAT_DETERRENT_DETECTOR", "auto").strip().lower()
+
+# standard | imx500 | auto  — auto uses imx500 when detector=imx500
+CAMERA_KIND = os.environ.get("CAT_DETERRENT_CAMERA", "auto").strip().lower()
+IMX500_MODEL_PATH = os.environ.get(
+    "CAT_DETERRENT_IMX500_MODEL",
+    "/usr/share/imx500-models/imx500_network_yolov8n_pp.rpk",
+)
+IMX500_BBOX_NORMALIZATION = _bool_env("CAT_DETERRENT_IMX500_BBOX_NORM", True)
+_imx_order = os.environ.get("CAT_DETERRENT_IMX500_BBOX_ORDER", "xy").strip().lower()
+IMX500_BBOX_ORDER = _imx_order if _imx_order in ("xy", "yx") else "xy"
+IMX500_POSTPROCESS = os.environ.get("CAT_DETERRENT_IMX500_POSTPROCESS", "").strip().lower()
+IMX500_PRESERVE_ASPECT = _bool_env("CAT_DETERRENT_IMX500_PRESERVE_ASPECT", True)
+
+
+def _imx500_active() -> bool:
+    det = DETECTOR_BACKEND
+    cam = CAMERA_KIND
+    if det == "imx500" or cam == "imx500":
+        return True
+    if det == "auto" and cam == "imx500":
+        return True
+    return False
+
+
+IMX500_ENABLED = _imx500_active()
 
 MODEL_DIR = Path(os.environ.get("CAT_DETERRENT_MODEL_DIR", "data/models"))
 
@@ -43,6 +76,8 @@ DETECT_EVERY_N_FRAMES = int(os.environ.get("CAT_DETERRENT_DETECT_EVERY", "2"))
 
 
 def _default_track_detect_every() -> int:
+    if IMX500_ENABLED:
+        return 1
     raw = os.environ.get("CAT_DETERRENT_TRACK_DETECT_EVERY", "").strip()
     if raw:
         return max(1, int(raw))
@@ -67,13 +102,6 @@ _detect_src = os.environ.get("CAT_DETERRENT_TRACK_DETECT_SOURCE", "main_resize")
 TRACK_DETECT_SOURCE = (
     _detect_src if _detect_src in ("hardware_lores", "main_resize") else "main_resize"
 )
-
-def _bool_env(key: str, default: bool) -> bool:
-    raw = os.environ.get(key, "").strip().lower()
-    if not raw:
-        return default
-    return raw in ("1", "true", "yes", "on")
-
 
 # YOLO on a background thread so the servo loop does not freeze during inference.
 # Default off: sync detect matches a steady bench test; enable for smoother scan + hybrid sync.

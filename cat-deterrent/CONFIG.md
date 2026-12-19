@@ -28,12 +28,12 @@ python cat_track.py --preview-web
 |---------|---------|
 | `[platform]` | Pi profile hints |
 | `[hardware]` | Servo limits, relay pin, pump burst duration |
-| `[camera]` | Resolution, FPS, picamera2 options |
-| `[vision]` | Detector, clips, fast track, YOLOX |
+| `[camera]` | Resolution, FPS, `kind` (`standard` / `imx500`) |
+| `[vision]` | Detector (`imx500` AI Camera, opencv, yolo), clips, fast track |
 | `[tracking]` | Control loop and preview FPS (`cat_track`) |
 | `[aim]` | Pan/tilt tracking gains and deadband |
 | `[track_hold]` | Bbox hold / search delay when cat lost |
-| `[search]` | Idle scan (`square`, `spiral`, or `sweep`) |
+| `[search]` | Idle scan (`smooth`/`coverage`, `square`, `spiral`, `sweep`) |
 | `[pump]` | Auto splash when locked on target |
 
 CLI flags (e.g. `cat_track.py --fire`, `--conf`, `--width`) still apply on top where supported.

@@ -63,6 +63,11 @@ def ensure_loaded() -> Path | None:
     _opt(parser, "hardware", "relay_active_high", "CAT_DETERRENT_RELAY_ACTIVE_HIGH")
 
     _opt(parser, "vision", "detector", "CAT_DETERRENT_DETECTOR")
+    _opt(parser, "vision", "imx500_model", "CAT_DETERRENT_IMX500_MODEL")
+    _opt(parser, "vision", "imx500_bbox_norm", "CAT_DETERRENT_IMX500_BBOX_NORM")
+    _opt(parser, "vision", "imx500_bbox_order", "CAT_DETERRENT_IMX500_BBOX_ORDER")
+    _opt(parser, "vision", "imx500_postprocess", "CAT_DETERRENT_IMX500_POSTPROCESS")
+    _opt(parser, "vision", "imx500_preserve_aspect", "CAT_DETERRENT_IMX500_PRESERVE_ASPECT")
     _opt(parser, "vision", "det_conf", "CAT_DETERRENT_DET_CONF")
     _opt(parser, "vision", "yolo_model", "CAT_DETERRENT_YOLO_MODEL")
     _opt(parser, "vision", "yolox_size", "CAT_DETERRENT_YOLOX_SIZE")
@@ -94,6 +99,7 @@ def ensure_loaded() -> Path | None:
     _opt(parser, "camera", "exposure_us", "CAT_DETERRENT_CAM_EXPOSURE_US")
     _opt(parser, "camera", "pix_fmt", "CAT_DETERRENT_PIX_FMT")
     _opt(parser, "camera", "swap_rb", "CAT_DETERRENT_SWAP_RB")
+    _opt(parser, "camera", "kind", "CAT_DETERRENT_CAMERA")
 
     _opt(parser, "tracking", "control_fps", "CAT_DETERRENT_CONTROL_FPS")
     _opt(parser, "tracking", "preview_fps", "CAT_DETERRENT_PREVIEW_FPS")
