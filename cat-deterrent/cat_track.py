@@ -29,6 +29,7 @@ from control.config import (
     PAN_AIM_INVERT,
     SEARCH_DWELL_S,
     SEARCH_MAX_STEP_DEG,
+    SEARCH_STEP_DEG,
     SEARCH_PAN_STEPS,
     SEARCH_PATTERN,
     SEARCH_TILT_LEVELS,
@@ -169,7 +170,12 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--sync-camera",
         action="store_true",
-        help="Disable background capture thread (debug)",
+        help="Synchronous capture (default for imx500)",
+    )
+    parser.add_argument(
+        "--async-camera",
+        action="store_true",
+        help="Background capture thread (can desync imx500 boxes while scanning)",
     )
     parser.add_argument(
         "--sync-detect",
@@ -367,7 +373,7 @@ def main(argv: list[str] | None = None) -> int:
         pat = SEARCH_PATTERN.strip().lower()
         if pat in ("coverage", "raster", "koopman", "smooth"):
             print(
-                f"search: {SEARCH_PATTERN} continuous, edge slew {SEARCH_MAX_STEP_DEG}°/frame "
+                f"search: {SEARCH_PATTERN} continuous, slew {SEARCH_STEP_DEG:.1f}°/frame "
                 f"(slower at pan center); pause {LOST_TARGET_S}s after last cat"
             )
         else:
@@ -401,8 +407,12 @@ def main(argv: list[str] | None = None) -> int:
         dual_stream=not use_imx500,
     )
     camera: AsyncCameraStream | Imx500CameraStream = base_cam
-    if not args.sync_camera:
+    imx_sync_cam = use_imx500 and not args.async_camera
+    use_sync_camera = args.sync_camera or imx_sync_cam
+    if not use_sync_camera:
         camera = AsyncCameraStream(base_cam)
+    elif imx_sync_cam:
+        print("imx500: sync capture (frame + boxes stay aligned while scanning)")
 
     def read_detect_frame() -> tuple[bool, object]:
         if isinstance(camera, AsyncCameraStream):

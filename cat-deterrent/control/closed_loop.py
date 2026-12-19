@@ -14,10 +14,10 @@ from control.config import (
     SEARCH_COVERAGE_VFOV,
     SEARCH_DWELL_S,
     SEARCH_ENABLED,
-    SEARCH_MAX_STEP_DEG,
     SEARCH_PAN_STEPS,
     SEARCH_PATTERN,
     SEARCH_SQUARE_FIRST_HALF,
+    SEARCH_STEP_DEG,
     SEARCH_TILT_ANGLES,
     SEARCH_TILT_LEVELS,
 )
@@ -73,7 +73,7 @@ class ClosedLoopTracker:
                 logger.info(
                     "search %s slew %.1f°/frame (slower at pan center); %s",
                     pattern,
-                    SEARCH_MAX_STEP_DEG,
+                    SEARCH_STEP_DEG,
                     self._search.describe(),
                 )
             else:
@@ -99,7 +99,7 @@ class ClosedLoopTracker:
                     "(tilts=%s pan_steps=%d first=%s)",
                     pattern,
                     len(waypoints),
-                    SEARCH_MAX_STEP_DEG,
+                    SEARCH_STEP_DEG,
                     SEARCH_DWELL_S,
                     [round(t) for t in tilts],
                     SEARCH_PAN_STEPS,
@@ -146,7 +146,7 @@ class ClosedLoopTracker:
             pan, tilt = self._search.next_pose(
                 self._servos.pan,
                 self._servos.tilt,
-                max_step=SEARCH_MAX_STEP_DEG,
+                max_step=SEARCH_STEP_DEG,
                 arrive_deg=SEARCH_ARRIVE_DEG,
             )
         else:
@@ -156,7 +156,7 @@ class ClosedLoopTracker:
                 self._servos.tilt,
                 tgt_pan,
                 tgt_tilt,
-                SEARCH_MAX_STEP_DEG,
+                SEARCH_STEP_DEG,
             )
             self._search.notify_after_motion(
                 now,

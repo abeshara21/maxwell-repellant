@@ -27,6 +27,8 @@ from __future__ import annotations
 
 import logging
 
+from control.config import SEARCH_KOOPMAN_FLOOR
+
 logger = logging.getLogger(__name__)
 
 # Camera Module 2 (Sony IMX219), Raspberry Pi specification.
@@ -159,7 +161,13 @@ class CoverageSearch:
             pan_goal = self.pan_min if self._direction > 0 else self.pan_max
         else:
             pan_goal = self.pan_max if self._direction > 0 else self.pan_min
-        step = koopman_step_deg(pan, self.pan_min, self.pan_max, max_step)
+        step = koopman_step_deg(
+            pan,
+            self.pan_min,
+            self.pan_max,
+            max_step,
+            floor=SEARCH_KOOPMAN_FLOOR,
+        )
         new_tilt = _move(tilt, row_tilt, step)
         tol = max(0.5, arrive_deg)
         if abs(new_tilt - row_tilt) > tol:

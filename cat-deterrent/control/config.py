@@ -72,6 +72,22 @@ SEARCH_PAN_STEPS = int(_float_env("CAT_DETERRENT_SEARCH_PAN_STEPS", 5))
 SEARCH_TILT_LEVELS = int(_float_env("CAT_DETERRENT_SEARCH_TILT_LEVELS", 3))
 # Max pan/tilt degrees moved per control frame while slewing toward a search waypoint
 SEARCH_MAX_STEP_DEG = _float_env("CAT_DETERRENT_SEARCH_MAX_STEP", 4.0)
+
+
+def _default_search_koopman_floor() -> float:
+    try:
+        from vision.config import IMX500_ENABLED
+
+        if IMX500_ENABLED:
+            return 0.82
+    except Exception:
+        pass
+    return 0.45
+
+
+SEARCH_KOOPMAN_FLOOR = _float_env(
+    "CAT_DETERRENT_SEARCH_KOOPMAN_FLOOR", _default_search_koopman_floor()
+)
 # Advance to next waypoint when within this many degrees of the current target
 SEARCH_ARRIVE_DEG = _float_env("CAT_DETERRENT_SEARCH_ARRIVE_DEG", 2.0)
 # Pause at each waypoint before moving to the next (seconds)
@@ -81,10 +97,30 @@ SEARCH_TILT_ANGLES = os.environ.get("CAT_DETERRENT_SEARCH_TILTS", "10, 20, 30, 4
 # coverage (center-first lawnmower) | square | spiral | sweep
 SEARCH_PATTERN = os.environ.get("CAT_DETERRENT_SEARCH_PATTERN", "coverage").strip().lower()
 SEARCH_SQUARE_FIRST_HALF = _float_env("CAT_DETERRENT_SEARCH_SQUARE_HALF", 0.0)
-# Camera Module 2 FOV, used to space coverage tilt rows.
+# Camera / AI camera FOV, used to space coverage rows and IMX500 search slew.
 SEARCH_COVERAGE_HFOV = _float_env("CAT_DETERRENT_SEARCH_COVERAGE_HFOV", 62.2)
 SEARCH_COVERAGE_VFOV = _float_env("CAT_DETERRENT_SEARCH_COVERAGE_VFOV", 48.8)
 SEARCH_COVERAGE_OVERLAP = _float_env("CAT_DETERRENT_SEARCH_COVERAGE_OVERLAP", 0.25)
+
+
+def effective_search_max_step_deg() -> float:
+    """Slower sweep on IMX500 so a cat stays in FOV long enough to classify."""
+    imx_cap = os.environ.get("CAT_DETERRENT_SEARCH_IMX500_MAX_STEP", "").strip()
+    if imx_cap:
+        return max(0.5, float(imx_cap))
+    try:
+        from vision.config import CONTROL_FPS, IMX500_ENABLED
+
+        if IMX500_ENABLED:
+            dwell = float(os.environ.get("CAT_DETERRENT_SEARCH_IMX500_FOV_DWELL_S", "1.35"))
+            fps = max(CONTROL_FPS, 1)
+            return max(0.75, SEARCH_COVERAGE_HFOV / (fps * dwell))
+    except Exception:
+        pass
+    return SEARCH_MAX_STEP_DEG
+
+
+SEARCH_STEP_DEG = effective_search_max_step_deg()
 
 # Auto pump when cat is centered (off by default; enable with --fire or env)
 PUMP_AUTO_ENABLED = _bool_env("CAT_DETERRENT_PUMP_AUTO", False)
