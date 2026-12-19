@@ -110,6 +110,8 @@ def proportional_step(
     err: AimError,
     pan_deg: float,
     tilt_deg: float,
+    *,
+    step_scale: float = 1.0,
 ) -> tuple[float, float, bool]:
     """P-only aim (legacy)."""
     if err.on_target:
@@ -118,9 +120,10 @@ def proportional_step(
     pan_sign = -1.0 if PAN_AIM_INVERT else 1.0
     tilt_sign = -1.0 if TILT_AIM_INVERT else 1.0
     limit = _step_limit_for_error(err.ex, err.ey)
+    scale = max(0.0, step_scale)
 
-    d_pan = _clamp_step(pan_sign * AIM_KP_PAN * err.ex, limit)
-    d_tilt = _clamp_step(tilt_sign * AIM_KP_TILT * err.ey, limit)
+    d_pan = _clamp_step(pan_sign * AIM_KP_PAN * err.ex * scale, limit * scale)
+    d_tilt = _clamp_step(tilt_sign * AIM_KP_TILT * err.ey * scale, limit * scale)
 
     new_pan = _clamp_angle(pan_deg + d_pan, PAN_MIN, PAN_MAX)
     new_tilt = _clamp_angle(tilt_deg + d_tilt, TILT_MIN, TILT_MAX)
@@ -134,6 +137,7 @@ def aim_step(
     state: AimPidState,
     *,
     now: float,
+    step_scale: float = 1.0,
 ) -> tuple[float, float, bool]:
     """
     PID aim with optional motion lead (for flow/YOLO bbox chase).
@@ -147,7 +151,7 @@ def aim_step(
         return pan_deg, tilt_deg, True
 
     if not AIM_PID_ENABLED:
-        return proportional_step(err, pan_deg, tilt_deg)
+        return proportional_step(err, pan_deg, tilt_deg, step_scale=step_scale)
 
     lead = _lead_error(err, state)
     limit = _step_limit_for_error(lead.ex, lead.ey)
@@ -164,8 +168,9 @@ def aim_step(
         AIM_KP_TILT * lead.ey + AIM_KI_TILT * state.i_tilt + AIM_KD_TILT * d_ey
     )
 
-    d_pan = _clamp_step(d_pan, limit)
-    d_tilt = _clamp_step(d_tilt, limit)
+    scale = max(0.0, step_scale)
+    d_pan = _clamp_step(d_pan * scale, limit * scale)
+    d_tilt = _clamp_step(d_tilt * scale, limit * scale)
 
     new_pan = _clamp_angle(pan_deg + d_pan, PAN_MIN, PAN_MAX)
     new_tilt = _clamp_angle(tilt_deg + d_tilt, TILT_MIN, TILT_MAX)

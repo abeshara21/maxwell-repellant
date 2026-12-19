@@ -60,12 +60,30 @@ Set **`detector = imx500`** in the ini (see [VISION.md](VISION.md)). `cat_track`
 - **`track_detect_while_track`** runs sync YOLO more often while a cat is already locked (every N control frames).
 - Cat still outruns the rig: raise `max_step_far_deg` or `kp_*`, or `control_fps`. Servos oscillate: lower `kp_*` or raise `kd_*`.
 
+### Track state machine (TRACKING → COASTING → SEARCHING)
+
+1. **TRACKING** — fresh or held bbox; PID/lead aims at the cat.
+2. **COASTING** — no bbox (after detection hold expires); keeps slewing toward the **last** offset at reduced gain for `COAST_S` (~0.5–1.0 s) so 1–2 empty inference frames from motion blur do not restart a scan.
+3. **SEARCHING** — optional **recenter** toward the last cat direction, then the lawnmower / waypoint pattern.
+
+Re-acquiring a cat during coast or search jumps back to **TRACKING** without resetting the whole scan pattern unless you were already in **SEARCHING**.
+
+### Servo rate vs camera (decoupled control)
+
+By default on **IMX500**, capture runs as fast as Picamera2 delivers frames while a **50 Hz** background thread (`SERVO_HZ`) runs `ClosedLoopTracker.tick()`. The camera thread only publishes the latest `TrackObservation`. Use `--sync-control` or `decouple_servos = false` to run servos on the capture thread at `CONTROL_FPS`.
+
+**Pan/tilt sign:** if the rig moves *away* from the cat, set `pan_invert` / `tilt_invert` in `[aim]` (printed at startup).
+
 ### Idle search (no cat)
 
-When nothing is detected, the rig **scans pan** at several **tilt** heights, advancing one pose every interval. After a cat disappears, search waits `LOST_TARGET_S` so brief dropouts do not jerk the servos.
+When nothing is detected through hold + coast, the rig **scans pan** at several **tilt** heights.
 
 | Constant | Env | Default |
 |----------|-----|---------|
+| Coast before scan | `CAT_DETERRENT_COAST_S` | 0.85 s (IMX500) |
+| Coast slew scale | `CAT_DETERRENT_COAST_GAIN` | 0.55 |
+| Servo thread rate | `CAT_DETERRENT_SERVO_HZ` | 50 |
+| Decouple servos | `CAT_DETERRENT_DECOUPLE_SERVOS` | `true` (IMX500) |
 | Search on | `CAT_DETERRENT_SEARCH_ENABLED` | `true` |
 | Slew per control frame | `CAT_DETERRENT_SEARCH_MAX_STEP` | 4° |
 | Arrive tolerance | `CAT_DETERRENT_SEARCH_ARRIVE_DEG` | 2° |
@@ -76,7 +94,7 @@ When nothing is detected, the rig **scans pan** at several **tilt** heights, adv
 | First square half-width (°) | `CAT_DETERRENT_SEARCH_SQUARE_HALF` | 0 = auto |
 | Tilt levels | `CAT_DETERRENT_SEARCH_TILT_LEVELS` | 3 (evenly between `TILT_MIN`/`TILT_MAX`) |
 | Tilt list override | `CAT_DETERRENT_SEARCH_TILTS` | *(empty)* — e.g. `45,90,135` |
-| Pause after last cat | `CAT_DETERRENT_LOST_TARGET_S` | 3 s |
+| Extra idle after coast | `CAT_DETERRENT_LOST_TARGET_S` | 0 s |
 
 Disable search: `python cat_track.py --no-search` or `CAT_DETERRENT_SEARCH_ENABLED=0`.
 

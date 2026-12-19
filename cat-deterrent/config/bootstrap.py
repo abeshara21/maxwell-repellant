@@ -104,6 +104,8 @@ def ensure_loaded() -> Path | None:
 
     _opt(parser, "tracking", "control_fps", "CAT_DETERRENT_CONTROL_FPS")
     _opt(parser, "tracking", "preview_fps", "CAT_DETERRENT_PREVIEW_FPS")
+    _opt(parser, "tracking", "servo_hz", "CAT_DETERRENT_SERVO_HZ")
+    _opt(parser, "tracking", "decouple_servos", "CAT_DETERRENT_DECOUPLE_SERVOS")
 
     _opt(parser, "aim", "kp_pan", "CAT_DETERRENT_AIM_KP_PAN")
     _opt(parser, "aim", "kp_tilt", "CAT_DETERRENT_AIM_KP_TILT")
@@ -124,6 +126,8 @@ def ensure_loaded() -> Path | None:
     _opt(parser, "track_hold", "lost_target_s", "CAT_DETERRENT_LOST_TARGET_S")
     _opt(parser, "track_hold", "hold_s", "CAT_DETERRENT_TRACK_HOLD_S")
     _opt(parser, "track_hold", "miss_cycles", "CAT_DETERRENT_TRACK_MISS_CYCLES")
+    _opt(parser, "track_hold", "coast_s", "CAT_DETERRENT_COAST_S")
+    _opt(parser, "track_hold", "coast_gain", "CAT_DETERRENT_COAST_GAIN")
     _opt(parser, "search", "recenter_s", "CAT_DETERRENT_SEARCH_RECENTER_S")
 
     _opt(parser, "search", "enabled", "CAT_DETERRENT_SEARCH_ENABLED")

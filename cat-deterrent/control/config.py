@@ -61,18 +61,41 @@ def _default_track_hold_s() -> float:
 
 
 def _default_lost_target_s() -> float:
+    """Extra idle after coast before lawnmower search (0 = search right after coast)."""
+    return 0.0
+
+
+def _default_coast_s() -> float:
     try:
         from vision.config import IMX500_ENABLED
 
         if IMX500_ENABLED:
-            return 2.5
+            return 0.85
     except Exception:
         pass
-    return 1.0
+    return 0.65
 
 
 # After last trusted target (incl. held bbox), wait before search sweep
 LOST_TARGET_S = _float_env("CAT_DETERRENT_LOST_TARGET_S", _default_lost_target_s())
+
+# Continue toward last bbox / motion estimate before starting scan (blur dropout bridge)
+COAST_S = _float_env("CAT_DETERRENT_COAST_S", _default_coast_s())
+COAST_GAIN = _float_env("CAT_DETERRENT_COAST_GAIN", 0.55)
+
+SERVO_HZ = _float_env("CAT_DETERRENT_SERVO_HZ", 50.0)
+
+
+def _default_decouple_servos() -> bool:
+    try:
+        from vision.config import IMX500_ENABLED
+
+        return IMX500_ENABLED
+    except Exception:
+        return True
+
+
+DECOUPLE_SERVOS = _bool_env("CAT_DETERRENT_DECOUPLE_SERVOS", _default_decouple_servos())
 
 # Reuse last bbox when inference skipped or briefly empty (default scales with DETECT_EVERY)
 TRACK_HOLD_S = _float_env("CAT_DETERRENT_TRACK_HOLD_S", _default_track_hold_s())

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import cv2
 
-from control.closed_loop import ClosedLoopTracker
+from control.closed_loop import ClosedLoopTracker, TrackObservation
 from control.config import (
     AIM_DEADBAND,
     AIM_KP_PAN,
@@ -25,8 +25,11 @@ from control.config import (
     AIM_LEAD_S,
     AIM_MAX_STEP_DEG,
     AIM_PID_ENABLED,
+    COAST_S,
+    DECOUPLE_SERVOS,
     LOST_TARGET_S,
     PAN_AIM_INVERT,
+    SERVO_HZ,
     SEARCH_DWELL_S,
     SEARCH_MAX_STEP_DEG,
     SEARCH_STEP_DEG,
@@ -43,6 +46,8 @@ from control.config import (
     TRACK_MISS_CYCLES,
 )
 from control.detection_hold import DetectionHold
+from control.servo_worker import ServoControlWorker
+from control.track_state import TrackPhase
 from control.pump_gate import AutoPumpGate
 from hardware.config import PUMP_BURST_DURATION
 from hardware.platform import get_platform
@@ -181,6 +186,12 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         "--sync-detect",
         action="store_true",
         help="Run YOLO on the control thread (debug; disables async_detect)",
+    )
+    parser.add_argument(
+        "--sync-control",
+        action="store_true",
+        help="Run servos on the camera thread (disables %g Hz servo worker)"
+        % SERVO_HZ,
     )
     parser.add_argument("--conf", type=float, default=DETECTION_CONFIDENCE)
     parser.add_argument(
@@ -334,6 +345,7 @@ def main(argv: list[str] | None = None) -> int:
     control_fps = CONTROL_FPS
     control_period = 1.0 / max(1, control_fps)
     preview_period = 1.0 / max(1, args.preview_fps)
+    decouple_servos = DECOUPLE_SERVOS and not args.sync_control
 
     aim_mode = "PID+lead" if AIM_PID_ENABLED else "P"
     print(
@@ -366,24 +378,28 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"latency: {async_note}, "
         f"source={TRACK_DETECT_SOURCE} @ {CAMERA_LORES_WIDTH}x{CAMERA_LORES_HEIGHT}, "
-        f"fast_track={FAST_TRACK_MODE}, control {control_fps} FPS, "
+        f"fast_track={FAST_TRACK_MODE}, capture thread uncapped, "
+        f"servo {SERVO_HZ:.0f} Hz ({'decoupled' if decouple_servos else f'sync {control_fps} FPS'}), "
         f"preview {args.preview_fps} FPS"
+    )
+    print(
+        f"track FSM: TRACKING → COASTING {COAST_S:.2f}s → SEARCHING "
+        f"(hold {TRACK_HOLD_S:.2f}s / {TRACK_MISS_CYCLES} misses, idle {LOST_TARGET_S:.2f}s)"
     )
     if not args.no_search:
         pat = SEARCH_PATTERN.strip().lower()
         if pat in ("coverage", "raster", "koopman", "smooth"):
             print(
                 f"search: {SEARCH_PATTERN} continuous, slew {SEARCH_STEP_DEG:.1f}°/frame "
-                f"(slower at pan center); pause {LOST_TARGET_S}s after last cat"
+                f"(slower at pan center)"
             )
         else:
             print(
                 f"search: {SEARCH_PATTERN} slew {SEARCH_MAX_STEP_DEG}°/frame, dwell {SEARCH_DWELL_S}s, "
-                f"{SEARCH_TILT_LEVELS} tilt level(s), {SEARCH_PAN_STEPS} pan step(s); "
-                f"pause {LOST_TARGET_S}s after last cat"
+                f"{SEARCH_TILT_LEVELS} tilt level(s), {SEARCH_PAN_STEPS} pan step(s)"
             )
     print(
-        f"track hold: {TRACK_HOLD_S:.2f}s, {TRACK_MISS_CYCLES} empty inference cycle(s) to drop"
+        "If servos move away from the cat, flip pan_invert / tilt_invert in cat_deterrent.ini [aim]"
     )
     pump_auto = args.fire or PUMP_AUTO_ENABLED
     if pump_auto:
@@ -516,6 +532,32 @@ def main(argv: list[str] | None = None) -> int:
     prev_searching = False
     had_target_last_loop = False
     stale_cat_drop_count = 0
+    pump_sidecar: dict[str, object] = {
+        "best": None,
+        "pump_trusted": False,
+    }
+
+    def _servo_aux_tick(now: float) -> None:
+        if pump_gate is None:
+            return
+        best_det = pump_sidecar["best"]
+        pump_gate.tick(
+            now,
+            on_target=tracker.on_target,
+            has_cat=best_det is not None,
+            searching=tracker.searching,
+            trusted=bool(pump_sidecar["pump_trusted"]),
+            confidence=best_det.confidence if best_det is not None else 0.0,
+        )
+
+    servo_worker: ServoControlWorker | None = None
+    if decouple_servos:
+        servo_worker = ServoControlWorker(
+            tracker,
+            hz=SERVO_HZ,
+            on_tick=_servo_aux_tick,
+        )
+        servo_worker.start()
 
     try:
         while running:
@@ -618,19 +660,21 @@ def main(argv: list[str] | None = None) -> int:
             best = held.detection if held is not None else None
             hold_active = held is not None and not held.fresh
 
-            tracker.update(best, frame_w, frame_h)
+            pump_sidecar["best"] = best
+            pump_sidecar["pump_trusted"] = pump_trusted
+            tracker.publish(
+                TrackObservation(
+                    best,
+                    frame_w,
+                    frame_h,
+                    captured_mono=now,
+                )
+            )
+            if not decouple_servos:
+                tracker.tick(now=now)
+                _servo_aux_tick(now)
             prev_searching = tracker.searching
             had_target_last_loop = best is not None
-
-            if pump_gate is not None:
-                pump_gate.tick(
-                    now,
-                    on_target=tracker.on_target,
-                    has_cat=best is not None,
-                    searching=tracker.searching,
-                    trusted=pump_trusted,
-                    confidence=best.confidence if best is not None else 0.0,
-                )
 
             if best is not None:
                 overlay_dets = [best]
@@ -638,12 +682,17 @@ def main(argv: list[str] | None = None) -> int:
                 overlay_dets = yolo_overlay
 
             track_tag = ""
-            if fast.enabled and fast.last_source in ("flow", "mosse"):
-                track_tag = fast.last_source.upper()
-            elif hold_active:
+            phase = tracker.phase
+            if hold_active and phase == TrackPhase.TRACKING:
                 track_tag = "HOLD"
             elif tracker.recenter_active:
                 track_tag = "RECENTER"
+            elif phase == TrackPhase.COASTING:
+                track_tag = "COAST"
+            elif fast.enabled and fast.last_source in ("flow", "mosse"):
+                track_tag = fast.last_source.upper()
+            elif phase != TrackPhase.TRACKING:
+                track_tag = phase.value.upper()
 
             if frame_index % log_every == 0:
                 if best is not None:
@@ -655,8 +704,10 @@ def main(argv: list[str] | None = None) -> int:
                         f"{status}{suffix} pan={servos.pan:.0f}° tilt={servos.tilt:.0f}° "
                         f"conf={best.confidence:.2f}"
                     )
-                elif tracker.searching:
+                elif phase == TrackPhase.SEARCHING:
                     print(f"SEARCH pan={servos.pan:.0f}° tilt={servos.tilt:.0f}°")
+                elif phase == TrackPhase.COASTING:
+                    print(f"COAST pan={servos.pan:.0f}° tilt={servos.tilt:.0f}°")
 
             want_preview = use_gui or web_preview is not None
             if want_preview and (now - last_preview_ts) >= preview_period:
@@ -680,11 +731,14 @@ def main(argv: list[str] | None = None) -> int:
                         running = False
 
             frame_index += 1
-            elapsed = time.monotonic() - loop_start
-            sleep_s = control_period - elapsed
-            if sleep_s > 0:
-                time.sleep(sleep_s)
+            if not decouple_servos:
+                elapsed = time.monotonic() - loop_start
+                sleep_s = control_period - elapsed
+                if sleep_s > 0:
+                    time.sleep(sleep_s)
     finally:
+        if servo_worker is not None:
+            servo_worker.stop()
         if async_det is not None:
             async_det.close()
         if pump_gate is not None:
