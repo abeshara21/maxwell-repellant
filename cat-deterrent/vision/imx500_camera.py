@@ -25,7 +25,12 @@ from vision.config import (
     IMX500_PRESERVE_ASPECT,
 )
 from vision.imx500_models import resolve_imx500_model
-from vision.imx500_parse import Imx500ParseOptions, imx500_available, parse_imx500_metadata
+from vision.imx500_parse import (
+    Imx500ParseOptions,
+    _cat_class_indices,
+    imx500_available,
+    parse_imx500_metadata,
+)
 from vision.types import Detection
 
 logger = logging.getLogger(__name__)
@@ -108,9 +113,8 @@ class Imx500CameraStream:
         if getattr(intrinsics, "ignore_dash_labels", None) is not False:
             intrinsics.ignore_dash_labels = True
 
+        # Keep the full label table — class ids from the NPU index into this list.
         labels = list(intrinsics.labels or [])
-        if labels and labels[0] == "-":
-            labels = [lab for lab in labels if lab and lab != "-"]
 
         self._parse_opts = Imx500ParseOptions(
             bbox_normalization=bool(getattr(intrinsics, "bbox_normalization", False)),
@@ -118,6 +122,18 @@ class Imx500CameraStream:
             postprocess=str(getattr(intrinsics, "postprocess", "") or ""),
             labels=labels or None,
         )
+        if labels:
+            cat_ids = sorted(_cat_class_indices(labels, 15))
+            logger.info(
+                "imx500 labels=%d cat class index(es)=%s (bbox_order=%s norm=%s)",
+                len(labels),
+                cat_ids,
+                self._parse_opts.bbox_order,
+                self._parse_opts.bbox_normalization,
+            )
+
+        if hasattr(self._imx500, "show_network_fw_progress_bar"):
+            self._imx500.show_network_fw_progress_bar()
 
         self._picam = Picamera2(self._imx500.camera_num)
         controls = _picam_controls(self.fps)
@@ -130,6 +146,8 @@ class Imx500CameraStream:
         )
         self._picam.configure(config)
         self._picam.start()
+        if IMX500_PRESERVE_ASPECT and hasattr(self._imx500, "set_auto_aspect_ratio"):
+            self._imx500.set_auto_aspect_ratio()
         self._backend = "imx500"
         logger.info(
             "Imx500CameraStream model=%s main=%sx%s@%sfps buffer=%s",

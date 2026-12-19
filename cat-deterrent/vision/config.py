@@ -36,6 +36,7 @@ _imx_order = os.environ.get("CAT_DETERRENT_IMX500_BBOX_ORDER", "xy").strip().low
 IMX500_BBOX_ORDER = _imx_order if _imx_order in ("xy", "yx") else "xy"
 IMX500_POSTPROCESS = os.environ.get("CAT_DETERRENT_IMX500_POSTPROCESS", "").strip().lower()
 IMX500_PRESERVE_ASPECT = _bool_env("CAT_DETERRENT_IMX500_PRESERVE_ASPECT", True)
+IMX500_CATS_ONLY = _bool_env("CAT_DETERRENT_IMX500_CATS_ONLY", True)
 
 
 def _imx500_active() -> bool:

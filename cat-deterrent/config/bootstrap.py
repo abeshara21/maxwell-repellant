@@ -68,6 +68,7 @@ def ensure_loaded() -> Path | None:
     _opt(parser, "vision", "imx500_bbox_order", "CAT_DETERRENT_IMX500_BBOX_ORDER")
     _opt(parser, "vision", "imx500_postprocess", "CAT_DETERRENT_IMX500_POSTPROCESS")
     _opt(parser, "vision", "imx500_preserve_aspect", "CAT_DETERRENT_IMX500_PRESERVE_ASPECT")
+    _opt(parser, "vision", "imx500_cats_only", "CAT_DETERRENT_IMX500_CATS_ONLY")
     _opt(parser, "vision", "det_conf", "CAT_DETERRENT_DET_CONF")
     _opt(parser, "vision", "yolo_model", "CAT_DETERRENT_YOLO_MODEL")
     _opt(parser, "vision", "yolox_size", "CAT_DETERRENT_YOLOX_SIZE")
