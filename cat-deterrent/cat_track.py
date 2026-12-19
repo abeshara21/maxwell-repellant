@@ -642,6 +642,8 @@ def main(argv: list[str] | None = None) -> int:
                 track_tag = fast.last_source.upper()
             elif hold_active:
                 track_tag = "HOLD"
+            elif tracker.recenter_active:
+                track_tag = "RECENTER"
 
             if frame_index % log_every == 0:
                 if best is not None:

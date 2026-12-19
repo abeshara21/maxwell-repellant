@@ -54,9 +54,10 @@ class DetectionHold:
         age = now - self._cached_at
         if ran_inference:
             self._miss_streak += 1
-            if self._miss_streak >= self._miss_cycles:
-                self._cached = None
-                return None
+        min_age = min(self._hold_s * 0.35, 0.5) if self._hold_s > 0 else 0.4
+        if self._miss_streak >= self._miss_cycles and age > min_age:
+            self._cached = None
+            return None
 
         if age > self._hold_s:
             self._cached = None

@@ -49,22 +49,62 @@ TILT_AIM_INVERT = _bool_env("CAT_DETERRENT_TILT_AIM_INVERT", False)
 def _default_track_hold_s() -> float:
     """Cover several sparse detect gaps (see DETECT_EVERY_N_FRAMES on Pi)."""
     try:
-        from vision.config import CAMERA_FPS, TRACK_DETECT_EVERY_N_FRAMES
+        from vision.config import CAMERA_FPS, IMX500_ENABLED, TRACK_DETECT_EVERY_N_FRAMES
 
         fps = max(CAMERA_FPS, 1)
-        return (TRACK_DETECT_EVERY_N_FRAMES * 4) / fps + 0.75
+        base = (TRACK_DETECT_EVERY_N_FRAMES * 4) / fps + 0.75
+        if IMX500_ENABLED:
+            return max(base, 2.5)
+        return base
     except Exception:
         return 2.5
 
 
+def _default_lost_target_s() -> float:
+    try:
+        from vision.config import IMX500_ENABLED
+
+        if IMX500_ENABLED:
+            return 2.5
+    except Exception:
+        pass
+    return 1.0
+
+
 # After last trusted target (incl. held bbox), wait before search sweep
-LOST_TARGET_S = _float_env("CAT_DETERRENT_LOST_TARGET_S", 1.0)
+LOST_TARGET_S = _float_env("CAT_DETERRENT_LOST_TARGET_S", _default_lost_target_s())
 
 # Reuse last bbox when inference skipped or briefly empty (default scales with DETECT_EVERY)
 TRACK_HOLD_S = _float_env("CAT_DETERRENT_TRACK_HOLD_S", _default_track_hold_s())
 
+def _default_track_miss_cycles() -> int:
+    try:
+        from vision.config import IMX500_ENABLED
+
+        if IMX500_ENABLED:
+            return 15
+    except Exception:
+        pass
+    return 3
+
+
 # Consecutive empty inference results before dropping held bbox (within hold window)
-TRACK_MISS_CYCLES = int(_float_env("CAT_DETERRENT_TRACK_MISS_CYCLES", 3))
+TRACK_MISS_CYCLES = int(_float_env("CAT_DETERRENT_TRACK_MISS_CYCLES", _default_track_miss_cycles()))
+
+
+def _default_search_recenter_s() -> float:
+    try:
+        from vision.config import IMX500_ENABLED
+
+        if IMX500_ENABLED:
+            return 2.0
+    except Exception:
+        pass
+    return 0.0
+
+
+# After lost target, pan toward last bbox offset before resuming coverage (0 = off)
+SEARCH_RECENTER_S = _float_env("CAT_DETERRENT_SEARCH_RECENTER_S", _default_search_recenter_s())
 
 SEARCH_ENABLED = _bool_env("CAT_DETERRENT_SEARCH_ENABLED", True)
 SEARCH_INTERVAL_S = _float_env("CAT_DETERRENT_SEARCH_INTERVAL_S", 1.0)

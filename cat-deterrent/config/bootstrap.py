@@ -124,6 +124,7 @@ def ensure_loaded() -> Path | None:
     _opt(parser, "track_hold", "lost_target_s", "CAT_DETERRENT_LOST_TARGET_S")
     _opt(parser, "track_hold", "hold_s", "CAT_DETERRENT_TRACK_HOLD_S")
     _opt(parser, "track_hold", "miss_cycles", "CAT_DETERRENT_TRACK_MISS_CYCLES")
+    _opt(parser, "search", "recenter_s", "CAT_DETERRENT_SEARCH_RECENTER_S")
 
     _opt(parser, "search", "enabled", "CAT_DETERRENT_SEARCH_ENABLED")
     _opt(parser, "search", "interval_s", "CAT_DETERRENT_SEARCH_INTERVAL_S")

@@ -17,6 +17,7 @@ from control.config import (
     SEARCH_PAN_STEPS,
     SEARCH_PATTERN,
     SEARCH_SQUARE_FIRST_HALF,
+    SEARCH_RECENTER_S,
     SEARCH_STEP_DEG,
     SEARCH_TILT_ANGLES,
     SEARCH_TILT_LEVELS,
@@ -53,6 +54,8 @@ class ClosedLoopTracker:
         self._searching = False
         self._had_target_last_frame = False
         self._aim_state = AimPidState()
+        self._last_lost_error: AimError | None = None
+        self._search_started_at: float | None = None
 
         use_search = SEARCH_ENABLED if search_enabled is None else search_enabled
         self._search: PanTiltSearch | CoverageSearch | None = None
@@ -115,6 +118,17 @@ class ClosedLoopTracker:
         return self._searching
 
     @property
+    def recenter_active(self) -> bool:
+        if (
+            not self._searching
+            or self._last_lost_error is None
+            or SEARCH_RECENTER_S <= 0
+            or self._search_started_at is None
+        ):
+            return False
+        return (time.monotonic() - self._search_started_at) < SEARCH_RECENTER_S
+
+    @property
     def last_error(self) -> AimError | None:
         return self._last_error
 
@@ -139,9 +153,30 @@ class ClosedLoopTracker:
 
         if self._last_target_time is not None and now - self._last_target_time < LOST_TARGET_S:
             self._searching = False
+            self._search_started_at = None
             return
 
+        if not self._searching or self._search_started_at is None:
+            self._search_started_at = now
+
         self._searching = True
+
+        if (
+            self._last_lost_error is not None
+            and SEARCH_RECENTER_S > 0
+            and self._search_started_at is not None
+            and now - self._search_started_at < SEARCH_RECENTER_S
+        ):
+            new_pan, new_tilt, _ = aim_step(
+                self._last_lost_error,
+                self._servos.pan,
+                self._servos.tilt,
+                self._aim_state,
+                now=now,
+            )
+            self._apply_pose(new_pan, new_tilt, log_prefix="recenter")
+            return
+
         if isinstance(self._search, CoverageSearch):
             pan, tilt = self._search.next_pose(
                 self._servos.pan,
@@ -176,17 +211,20 @@ class ClosedLoopTracker:
 
         if detection is None:
             self._on_target = False
+            if self._last_error is not None:
+                self._last_lost_error = self._last_error
             self._last_error = None
             self._aim_state.reset()
-            if self._had_target_last_frame and self._search is not None:
-                self._search.reset()
             self._had_target_last_frame = False
             self._idle_search(now)
             return
 
+        was_scanning = self._searching
         self._had_target_last_frame = True
         self._searching = False
-        if self._search is not None:
+        self._search_started_at = None
+        self._last_lost_error = None
+        if self._search is not None and was_scanning:
             self._search.reset()
 
         self._last_target_time = now
